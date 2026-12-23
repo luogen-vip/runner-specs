@@ -11,35 +11,37 @@ jobs:
     steps:
       - name: os-info
         run: |
+          set +e
           echo "===== OS ====="
           cat /etc/os-release
           uname -a
+          echo "===== RUNNER IMAGE ====="
+          cat /etc/*-release 2>/dev/null | head -3
+          echo "ImageOS=$ImageOS ImageVersion=$ImageVersion"
           echo "===== UPTIME ====="
           uptime
       - name: cpu-info
         run: |
-          echo "===== LSCPU ====="
-          lscpu
+          set +e
+          echo "===== LSCPU SUMMARY ====="
+          lscpu | grep -E 'Architecture|Model name|CPU\(s\)|Thread|Core|Socket|MHz|BogoMIPS|Hypervisor|Virtualization|L2|L3|NUMA'
           echo "===== NPROC ====="
           nproc
-          echo "===== CPUINFO ====="
-          grep -m1 'model name' /proc/cpuinfo
-          grep -m1 'cpu MHz' /proc/cpuinfo
-          grep -m1 'cache size' /proc/cpuinfo
-          echo "===== CGROUP QUOTA ====="
-          cat /sys/fs/cgroup/cpu.max 2>/dev/null || cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us 2>/dev/null
-          cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null
+          echo "===== CGROUP ====="
+          cat /sys/fs/cgroup/cpu.max 2>&1 || true
+          cat /sys/fs/cgroup/memory.max 2>&1 || true
       - name: mem-info
         run: |
+          set +e
           echo "===== FREE ====="
           free -h
-          free -b
           echo "===== MEMINFO ====="
           head -8 /proc/meminfo
           echo "===== SWAP ====="
-          swapon --show
+          swapon --show || echo "no swap"
       - name: disk-layout
         run: |
+          set +e
           echo "===== LSBLK ====="
           lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT
           echo "===== DF -hT ====="
@@ -50,28 +52,31 @@ jobs:
           df -B1
       - name: disk-usage-top
         run: |
+          set +e
           echo "===== ROOT DIR SIZES ====="
           sudo du -h --max-depth=1 -x / 2>/dev/null | sort -h
-          echo "===== BIGGEST PATHS ====="
+          echo "===== TOP BIG DIRS ====="
           sudo du -h -x -d2 /usr /opt /home 2>/dev/null | sort -h | tail -20
       - name: disk-speed
         run: |
+          set +e
           echo "===== WRITE 1G ====="
-          dd if=/dev/zero of=/tmp/speedtest bs=1M count=1024 oflag=direct 2>&1 | tail -1 || dd if=/dev/zero of=/tmp/speedtest bs=1M count=1024 2>&1 | tail -1
+          dd if=/dev/zero of=/tmp/speedtest bs=1M count=1024 oflag=direct 2>&1 | tail -1
           echo "===== READ 1G ====="
           sync
           dd if=/tmp/speedtest of=/dev/null bs=1M 2>&1 | tail -1
           rm -f /tmp/speedtest
       - name: toolchain
         run: |
+          set +e
           echo "===== TOOLCHAIN ====="
-          for t in git java javac node npm python3 docker gradle sdkmanager cmake; do
+          for t in git java javac node npm python3 docker gradle cmake; do
             printf "%s -> " "$t"
             if command -v "$t" >/dev/null 2>&1; then "$t" --version 2>&1 | head -1; else echo "not installed"; fi
           done
           echo "===== ANDROID SDK ====="
           echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "$ANDROID_HOME" 2>/dev/null
+          ls "$ANDROID_HOME" 2>/dev/null | head
           du -sh "$ANDROID_HOME" 2>/dev/null
           echo "===== CACHE DIRS ====="
           du -sh /opt/hostedtoolcache 2>/dev/null
