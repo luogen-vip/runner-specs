@@ -1,0 +1,78 @@
+name: probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: os-info
+        run: |
+          echo "===== OS ====="
+          cat /etc/os-release
+          uname -a
+          echo "===== UPTIME ====="
+          uptime
+      - name: cpu-info
+        run: |
+          echo "===== LSCPU ====="
+          lscpu
+          echo "===== NPROC ====="
+          nproc
+          echo "===== CPUINFO ====="
+          grep -m1 'model name' /proc/cpuinfo
+          grep -m1 'cpu MHz' /proc/cpuinfo
+          grep -m1 'cache size' /proc/cpuinfo
+          echo "===== CGROUP QUOTA ====="
+          cat /sys/fs/cgroup/cpu.max 2>/dev/null || cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us 2>/dev/null
+          cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null
+      - name: mem-info
+        run: |
+          echo "===== FREE ====="
+          free -h
+          free -b
+          echo "===== MEMINFO ====="
+          head -8 /proc/meminfo
+          echo "===== SWAP ====="
+          swapon --show
+      - name: disk-layout
+        run: |
+          echo "===== LSBLK ====="
+          lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT
+          echo "===== DF -hT ====="
+          df -hT
+          echo "===== DF -i ====="
+          df -i
+          echo "===== DF -B1 ====="
+          df -B1
+      - name: disk-usage-top
+        run: |
+          echo "===== ROOT DIR SIZES ====="
+          sudo du -h --max-depth=1 -x / 2>/dev/null | sort -h
+          echo "===== BIGGEST PATHS ====="
+          sudo du -h -x -d2 /usr /opt /home 2>/dev/null | sort -h | tail -20
+      - name: disk-speed
+        run: |
+          echo "===== WRITE 1G ====="
+          dd if=/dev/zero of=/tmp/speedtest bs=1M count=1024 oflag=direct 2>&1 | tail -1 || dd if=/dev/zero of=/tmp/speedtest bs=1M count=1024 2>&1 | tail -1
+          echo "===== READ 1G ====="
+          sync
+          dd if=/tmp/speedtest of=/dev/null bs=1M 2>&1 | tail -1
+          rm -f /tmp/speedtest
+      - name: toolchain
+        run: |
+          echo "===== TOOLCHAIN ====="
+          for t in git java javac node npm python3 docker gradle sdkmanager cmake; do
+            printf "%s -> " "$t"
+            if command -v "$t" >/dev/null 2>&1; then "$t" --version 2>&1 | head -1; else echo "not installed"; fi
+          done
+          echo "===== ANDROID SDK ====="
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME" 2>/dev/null
+          du -sh "$ANDROID_HOME" 2>/dev/null
+          echo "===== CACHE DIRS ====="
+          du -sh /opt/hostedtoolcache 2>/dev/null
+          du -sh /usr/local/lib/android 2>/dev/null
