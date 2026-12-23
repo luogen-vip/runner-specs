@@ -81,3 +81,27 @@ jobs:
           echo "===== CACHE DIRS ====="
           du -sh /opt/hostedtoolcache 2>/dev/null
           du -sh /usr/local/lib/android 2>/dev/null
+      - name: bench
+        run: |
+          set +e
+          echo "===== CPU MODEL NOW ====="
+          grep -m1 'model name' /proc/cpuinfo
+          grep -m1 'cpu MHz' /proc/cpuinfo
+          echo "===== OPENSSL SHA256 (single core) ====="
+          openssl speed -elapsed -evp sha256 2>&1 | tail -3
+          echo "===== OPENSSL AES-256-GCM (single core) ====="
+          openssl speed -elapsed -evp aes-256-gcm 2>&1 | tail -3
+          echo "===== PYTHON LOOP 2M (single core) ====="
+          python3 - <<'PY'
+          import time
+          t=time.time()
+          s=0
+          for i in range(2000000):
+              s+=i*i%7
+          print("elapsed %.3f s" % (time.time()-t), s)
+          PY
+          echo "===== PARALLEL 4x PYTHON ====="
+          time ( for i in 1 2 3 4; do python3 -c "
+          s=0
+          for i in range(2000000): s+=i*i%7
+          " & done; wait )
