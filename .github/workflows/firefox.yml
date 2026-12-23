@@ -70,6 +70,16 @@ jobs:
           cargo --version
           echo "$HOME/.cargo/bin" >> $GITHUB_PATH
 
+      - name: install-cbindgen
+        run: |
+          set +e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          START=$(date +%s)
+          cargo install --locked cbindgen 2>&1 | tail -5
+          echo "cbindgen install seconds: $(( $(date +%s) - START ))"
+          ls -l "$HOME/.cargo/bin/cbindgen" && "$HOME/.cargo/bin/cbindgen" --version
+          echo "CBINDGEN=$HOME/.cargo/bin/cbindgen" >> $GITHUB_ENV
+
       - name: mozconfig
         run: |
           set +e
