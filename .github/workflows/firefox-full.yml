@@ -1,0 +1,176 @@
+name: firefox-full
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "overall build cap in minutes"
+        required: false
+        default: "300"
+      ffver:
+        description: "firefox source version"
+        required: false
+        default: "162.0.2"
+      optimize:
+        description: "1 = optimized, 0 = plain"
+        required: false
+        default: "0"
+      jobs:
+        description: "parallel jobs"
+        required: false
+        default: "4"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: env-info
+        run: |
+          set +e
+          date -u
+          nproc; free -h; df -h /
+          cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null
+
+      - name: fetch-source
+        run: |
+          set -e
+          VER="${{ github.event.inputs.ffver }}"
+          S=$(date +%s)
+          curl -fL --retry 3 -o /tmp/fx.tar.xz "https://archive.mozilla.org/pub/firefox/releases/${VER}/source/firefox-${VER}.source.tar.xz"
+          T1=$(( $(date +%s) - S ))
+          tar -xf /tmp/fx.tar.xz -C "$HOME"
+          rm -f /tmp/fx.tar.xz
+          T2=$(( $(date +%s) - S ))
+          echo "DOWNLOAD_S=${T1} EXTRACT_S=$((T2-T1)) TOTAL=${T2}" | tee timing.txt
+          du -sh "$HOME"/firefox-*
+
+      - name: install-deps
+        run: |
+          set +e
+          S=$(date +%s)
+          sudo apt-get update -qq
+          PKGS="build-essential clang lld llvm libclang-dev m4 autoconf pkg-config python3-dev python3-venv python3-pip libgtk-3-dev libdbus-glib-1-dev libasound2-dev libxt-dev libx11-xcb-dev libpulse-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrandr-dev libgbm-dev libdrm-dev libsqlite3-dev libffi-dev libssl-dev zlib1g-dev libglib2.0-dev libfreetype6-dev libfontconfig1-dev libpango1.0-dev yasm nasm zip unzip rsync ccache xz-utils"
+          sudo apt-get install -y --no-install-recommends $PKGS && echo BULK_OK || {
+            for p in $PKGS; do sudo apt-get install -y --no-install-recommends "$p" >/dev/null 2>&1 || echo "SKIP $p"; done
+          }
+          echo "DEPS_S=$(( $(date +%s) - S ))" | tee -a timing.txt
+          clang --version | head -1
+
+      - name: install-cbindgen
+        run: |
+          set +e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustc --version || true
+          if ! command -v cbindgen >/dev/null; then cargo install --locked cbindgen 2>&1 | tail -3; fi
+          cbindgen --version
+          echo "CBINDGEN=$HOME/.cargo/bin/cbindgen" >> $GITHUB_ENV
+
+      - name: configure
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          if [ "${{ github.event.inputs.optimize }}" = "1" ]; then OPT="ac_add_options --enable-optimize"; else OPT="ac_add_options --disable-optimize"; fi
+          cat > mozconfig <<EOF
+          ac_add_options --enable-application=browser
+          ac_add_options --disable-tests
+          ac_add_options --disable-debug
+          $OPT
+          ac_add_options --disable-crashreporter
+          ac_add_options --disable-updater
+          ac_add_options --disable-geckodriver
+          ac_add_options --disable-accessibility
+          ac_add_options --disable-webrtc
+          ac_add_options --disable-necko-wifi
+          ac_add_options --enable-linker=lld
+          ac_add_options --without-wasm-sandboxed-libraries
+          mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-firefox
+          EOF
+          export PATH="$HOME/.cargo/bin:$PATH"
+          S=$(date +%s)
+          ./mach configure > configure.log 2>&1
+          echo "configure exit=$?"
+          echo "CONFIGURE_S=$(( $(date +%s) - S ))" | tee -a "$GITHUB_WORKSPACE"/timing.txt
+          tail -5 configure.log
+          df -h /
+
+      - name: build
+        run: |
+          set +e
+          trap 'echo "[SIGNAL] received TERM/INT at $(date -u +%H:%M:%S)"; free -m; sudo dmesg 2>/dev/null | tail -20' TERM INT
+          cd "$HOME"/firefox-*
+          export PATH="$HOME/.cargo/bin:$PATH"
+          MIN="${{ github.event.inputs.minutes }}"
+          J="${{ github.event.inputs.jobs }}"
+          S=$(date +%s)
+          ( timeout ${MIN}m ./mach build -j$J > build.log 2>&1 ; echo $? > build.exit ) &
+          BP=$!
+          for i in $(seq 1 $((MIN/5))); do
+            sleep 300
+            O=$(find obj-firefox -name '*.o' 2>/dev/null | wc -l)
+            R=$(find obj-firefox -name '*.rlib' 2>/dev/null | wc -l)
+            SZ=$(du -sm obj-firefox 2>/dev/null | cut -f1)
+            MEM=$(free -m | awk 'NR==2{print $3"/"$2}')
+            AVAIL=$(df -m / | awk 'NR==2{print $4}')
+            echo "[$((i*5)) min] obj=$O rlib=$R objdir=${SZ}MB mem=${MEM}MB disk=${AVAIL}MB | $(tail -1 build.log | tr -d '\r' | cut -c1-90)"
+            kill -0 $BP 2>/dev/null || break
+          done
+          wait $BP
+          E=$(( $(date +%s) - S ))
+          echo "BUILD_EXIT=$(cat build.exit 2>/dev/null) BUILD_S=$E"
+          echo "BUILD_S=$E" | tee -a "$GITHUB_WORKSPACE"/timing.txt
+          echo "=== error lines ==="
+          grep -E "error:|Error [0-9]|FAILED" build.log | head -20
+          echo "=== tail ==="
+          tail -25 build.log
+          du -sh obj-firefox 2>/dev/null
+          df -h /
+
+      - name: diagnose
+        if: always()
+        run: |
+          set +e
+          echo "=== dmesg oom ==="
+          sudo dmesg 2>/dev/null | grep -iE "oom|killed process|memory" | tail -20
+          echo "=== memory pressure ==="
+          cat /proc/pressure/memory 2>/dev/null
+          echo "=== free ==="
+          free -h
+          echo "=== disk ==="
+          df -h /
+
+      - name: verify
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          B=obj-firefox/dist/bin
+          ls -lh $B/firefox $B/libxul.so 2>&1
+          $B/firefox --version 2>&1 | head -3
+          echo "--- headless smoke test ---"
+          timeout 180 "$HOME"/firefox-*/$B/firefox --headless --screenshot /tmp/shot.png about:blank 2>&1 | tail -5
+          ls -lh /tmp/shot.png 2>&1
+          echo "=== timing ==="
+          cat "$GITHUB_WORKSPACE"/timing.txt
+
+      - name: package
+        if: always()
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          if [ -d obj-firefox/dist/bin ]; then
+            S=$(date +%s)
+            tar -cJf /tmp/firefox-built.tar.xz -C obj-firefox/dist bin
+            ls -lh /tmp/firefox-built.tar.xz
+            echo "PACK_S=$(( $(date +%s) - S ))"
+          else
+            echo "no binary produced"
+          fi
+
+      - name: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firefox-built
+          path: /tmp/firefox-built.tar.xz
+          retention-days: 3
+          if-no-files-found: warn
