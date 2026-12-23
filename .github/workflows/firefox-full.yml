@@ -31,6 +31,8 @@ jobs:
           date -u
           nproc; free -h; df -h /
           cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null
+          echo env-info-ok
+          exit 0
 
       - name: fetch-source
         run: |
