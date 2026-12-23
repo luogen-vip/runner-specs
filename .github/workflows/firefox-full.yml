@@ -18,7 +18,7 @@ on:
       jobs:
         description: "parallel jobs"
         required: false
-        default: "4"
+        default: "3"
 
 jobs:
   build:
@@ -32,6 +32,18 @@ jobs:
           nproc; free -h; df -h /
           cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null
           echo env-info-ok
+          exit 0
+
+
+      - name: add-swap
+        run: |
+          set +e
+          sudo fallocate -l 6G /swap2 2>/dev/null || sudo dd if=/dev/zero of=/swap2 bs=1M count=6144
+          sudo chmod 600 /swap2
+          sudo mkswap /swap2
+          sudo swapon /swap2
+          swapon --show
+          free -h
           exit 0
 
       - name: fetch-source
