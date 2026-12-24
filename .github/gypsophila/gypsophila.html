@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>关于满天星引擎</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0; padding: 48px 20px 64px;
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #070d1a;
+    background-image:
+      radial-gradient(1.2px 1.2px at 12% 18%, #ffffffcc 50%, transparent 51%),
+      radial-gradient(1px 1px at 32% 62%, #a5b4fc99 50%, transparent 51%),
+      radial-gradient(1.4px 1.4px at 68% 24%, #ffffffaa 50%, transparent 51%),
+      radial-gradient(1px 1px at 84% 70%, #f0abfc88 50%, transparent 51%),
+      radial-gradient(1px 1px at 48% 88%, #ffffff88 50%, transparent 51%),
+      radial-gradient(900px 520px at 50% -10%, #1e3a8a66, transparent 70%);
+    color: #e7eefc;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  .badge {
+    display: inline-block; font-size: 12px; letter-spacing: .18em;
+    padding: 5px 12px; border-radius: 999px;
+    background: #1e293b; color: #93c5fd; border: 1px solid #334155;
+  }
+  h1 { font-size: 38px; margin: 18px 0 6px; letter-spacing: .04em; }
+  .en { font-size: 15px; color: #94a3b8; letter-spacing: .22em; text-transform: uppercase; }
+  .star { color: #fcd34d; }
+  .card {
+    margin-top: 26px; padding: 20px 22px; border-radius: 16px;
+    background: #0f1a2e; border: 1px solid #24354f;
+  }
+  .row { display: flex; gap: 12px; padding: 9px 0; border-top: 1px solid #1b2a41; font-size: 14px; }
+  .row:first-child { border-top: none; }
+  .k { width: 96px; color: #7dd3fc; flex: none; }
+  .v { color: #dbe6f7; }
+  h2 { font-size: 15px; margin: 30px 0 10px; color: #c7d2fe; letter-spacing: .06em; }
+  ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 2; color: #cbd5e1; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+  .tile { background: #10233b; border: 1px solid #26405f; border-radius: 12px; padding: 12px; }
+  .tile b { display: block; font-size: 13px; color: #a7f3d0; margin-bottom: 3px; }
+  .tile span { font-size: 12.5px; color: #94a3b8; line-height: 1.6; }
+  details { margin-top: 28px; font-size: 13.5px; color: #94a3b8; }
+  summary { cursor: pointer; color: #fbbf24; }
+  footer { margin-top: 34px; font-size: 12px; color: #64748b; line-height: 1.9; }
+  a { color: #93c5fd; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="badge">GECKO BASED · OPEN SOURCE</div>
+  <h1>满天星引擎 <span class="star">✦</span></h1>
+  <div class="en">Gypsophila Engine</div>
+
+  <div class="card">
+    <div class="row"><div class="k">引擎内核</div><div class="v">Gecko 162.0.2（独立编译构建）</div></div>
+    <div class="row"><div class="k">项目署名</div><div class="v">罗根</div></div>
+    <div class="row"><div class="k">发行方</div><div class="v">罗根 · 满天星引擎项目</div></div>
+    <div class="row"><div class="k">源码许可</div><div class="v">MPL 2.0（开源，可自由修改与再发行）</div></div>
+    <div class="row"><div class="k">构建标识</div><div class="v">Gypsophila / gecko-162.0.2-gyp1</div></div>
+  </div>
+
+  <h2>引擎能力概览</h2>
+  <div class="grid">
+    <div class="tile"><b>渲染</b><span>WebRender 全量启用，GPU 合成路径</span></div>
+    <div class="tile"><b>脚本</b><span>SpiderMonkey 基线 JIT + Ion 优化编译</span></div>
+    <div class="tile"><b>网络</b><span>HTTP/3 · QUIC · 0-RTT 连接复用</span></div>
+    <div class="tile"><b>媒体</b><span>AV1 硬解 · AVIF · MSE/HLS 流媒体</span></div>
+    <div class="tile"><b>隔离</b><span>Fission 站点隔离 · 多进程沙箱</span></div>
+    <div class="tile"><b>兼容</b><span>-webkit- 前缀别名 · Chromium UA 协商</span></div>
+  </div>
+
+  <h2>这一版做了什么</h2>
+  <ul>
+    <li>完整 Gecko 源码自行编译，脱离上游二进制分发</li>
+    <li>品牌标识、界面文案、厂商信息全面替换为满天星引擎</li>
+    <li>注入兼容性偏好包：webkit 前缀、WebRTC 媒体、存储访问、自动播放策略</li>
+    <li>内置 Chromium 特征垫片，缓解「仅适配 Chrome」站点的检测分支</li>
+    <li>新增本页 <code>about:gypsophila</code> 作为引擎身份页</li>
+  </ul>
+
+  <h2>后续路线</h2>
+  <ul>
+    <li>输入法 / 剪贴板 / 文件下载等平台行为对齐</li>
+    <li>BFCache 与 pageshow/pagehide 语义调优</li>
+    <li>WebGL 上下文丢失恢复、地图类组件图层修正</li>
+    <li>JS 引擎性能对比基准与内存回收策略</li>
+  </ul>
+
+  <details>
+    <summary>彩蛋 ✦ 点一下</summary>
+    <p>“满天星”是石竹科石头花属，花语是「真心喜欢」与「守望」。<br>
+    这一版引擎的第一个正式构建，由罗根发起，在 GitHub Actions 的 4 核免费运行器上跑完 65 分钟编译。</p>
+  </details>
+
+  <footer>
+    满天星引擎 Gypsophila Engine · 基于 Mozilla Gecko 开源内核构建<br>
+    本项目与 Mozilla 无隶属关系，不使用其商标与品牌标识 · 引擎问题请提交至项目仓库
+  </footer>
+</div>
+</body>
+</html>
