@@ -100,6 +100,16 @@ jobs:
             tail -5 /tmp/emu.log || true
           fi
           ls "$ANDROID_HOME/emulator" 2>/dev/null | head -5 || echo "NO_EMULATOR"
+          echo "=== 补 bundletool.jar ==="
+          mkdir -p "$HOME/.mozbuild"
+          if [ ! -s "$HOME/.mozbuild/bundletool.jar" ]; then
+            for u in \
+              "https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar" \
+              "https://raw.githubusercontent.com/google/bundletool/master/src/main/resources/bundletool.jar"; do
+              curl -fsSL --retry 3 --max-time 240 -o "$HOME/.mozbuild/bundletool.jar" "$u" && break
+            done
+          fi
+          ls -l "$HOME/.mozbuild/bundletool.jar" 2>/dev/null || echo "NO_BUNDLETOOL"
 
       - name: add-swap
         run: |
