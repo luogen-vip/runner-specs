@@ -204,6 +204,12 @@ jobs:
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           NDK="${NDK_DIR:-$ANDROID_HOME/ndk/30.0.14904162}"
           if [ "${{ github.event.inputs.optimize }}" = "1" ]; then OPT="ac_add_options --enable-optimize"; else OPT="ac_add_options --disable-optimize"; fi
+          # NDK r30 没有 libgcc，用 compiler-rt builtins 做同名垫片
+          SHIM="$HOME/ndklibs"; mkdir -p "$SHIM"
+          BUILTINS=$(find "$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib/clang" -name "libclang_rt.builtins-aarch64-android.a" 2>/dev/null | head -1)
+          echo "BUILTINS=$BUILTINS"
+          if [ -n "$BUILTINS" ]; then ln -sf "$BUILTINS" "$SHIM/libgcc.a"; ln -sf "$BUILTINS" "$SHIM/libgcc_eh.a"; fi
+          ls -l "$SHIM" 2>/dev/null
           cat > mozconfig <<EOF
           ac_add_options --enable-application=mobile/android
           ac_add_options --target=aarch64-linux-android
@@ -214,6 +220,7 @@ jobs:
           ac_add_options --disable-lto
           $OPT
           ac_add_options --enable-linker=lld
+          ac_add_options --with-extra-ldflags=-L$SHIM
           ac_add_options --without-wasm-sandboxed-libraries
           mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-android
           EOF
