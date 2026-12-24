@@ -138,6 +138,21 @@ jobs:
           sed -i '/^def main(/a\    return 0' $P
           grep -n -A2 'def main' $P | head -4
 
+      - name: patch-cmdline-tools-version
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          echo "=== 报错出处定位 ==="
+          grep -rn "cmdline-tools" --include="*.py" --include="*.configure" python/mozboot build/ 2>/dev/null | grep -i "not found\|VERSION_STRING" | head -10
+          echo "=== 改 CMDLINE_TOOLS_VERSION_STRING ==="
+          grep -n "CMDLINE_TOOLS_VERSION_STRING" python/mozboot/mozboot/android.py | head -3
+          sed -i 's/^CMDLINE_TOOLS_VERSION_STRING = .*/CMDLINE_TOOLS_VERSION_STRING = "latest"/' python/mozboot/mozboot/android.py
+          grep -n "CMDLINE_TOOLS_VERSION_STRING" python/mozboot/mozboot/android.py | head -3
+          echo "=== 镜像里真实可用的 cmdline-tools ==="
+          ls "$ANDROID_HOME/cmdline-tools"
+          ls "$ANDROID_HOME/cmdline-tools/latest/bin" | head -5
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version 2>&1 | head -2
+
       - name: configure-android
         run: |
           set +e
