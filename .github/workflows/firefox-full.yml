@@ -140,6 +140,24 @@ jobs:
           du -sh obj-firefox 2>/dev/null
           df -h /
 
+      - name: rust-fail-probe
+        if: always()
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "=== build.log size: $(wc -l < build.log) lines ==="
+          echo "=== first Error 1 context ==="
+          L=$(grep -n "Error 1" build.log | head -1 | cut -d: -f1)
+          echo "error at line: $L"
+          if [ -n "$L" ]; then awk -v n="$L" 'NR>=n-70 && NR<=n+5' build.log; fi
+          echo "=== retry failing rust target verbosely ==="
+          timeout 900 ./mach build toolkit/library/rust -v > rust_retry.log 2>&1
+          echo "retry exit=$?"
+          grep -n -i -m 40 "error" rust_retry.log | head -40
+          echo "--- last 60 ---"
+          tail -60 rust_retry.log
+
       - name: diagnose
         if: always()
         run: |
