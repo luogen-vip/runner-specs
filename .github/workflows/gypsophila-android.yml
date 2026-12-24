@@ -219,10 +219,22 @@ jobs:
           UNWIND=$(find "$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib/clang" -path "*aarch64*" -name "libunwind.a" 2>/dev/null | head -1)
           echo "UNWIND=$UNWIND"
           SR="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android"
-          if [ -n "$UNWIND" ]; then
-            for d in "$SR"/*; do [ -d "$d" ] && sudo cp -f "$UNWIND" "$d/libgcc.a" 2>/dev/null && sudo cp -f "$UNWIND" "$d/libgcc_eh.a" 2>/dev/null; done
+          MERGED=""
+          if [ -n "$UNWIND" ] && [ -n "$BUILTINS" ]; then
+            MT=$(mktemp -d)
+            ( cd "$MT" && ar x "$UNWIND" && ar x "$BUILTINS" && ar rcs libgcc_merged.a *.o ) && MERGED="$MT/libgcc_merged.a"
+            echo "MERGED=$MERGED"
+            [ -n "$MERGED" ] && echo "merged 成员数=$(ar t "$MERGED" | wc -l) 大小=$(stat -c%s "$MERGED")B"
+            # 合并库里应有的关键符号自检
+            [ -n "$MERGED" ] && nm -g --defined-only "$MERGED" 2>/dev/null | grep -cE "_Unwind_Resume|__emutls_get_address|__aarch64_ldadd8_acq_rel" | head -1
+          fi
+          if [ -n "$MERGED" ]; then
+            for d in "$SR"/*; do [ -d "$d" ] && sudo cp -f "$MERGED" "$d/libgcc.a" 2>/dev/null && sudo cp -f "$MERGED" "$d/libgcc_eh.a" 2>/dev/null; done
+            sudo cp -f "$MERGED" "$SR/libgcc.a" 2>/dev/null || true
+            sudo cp -f "$MERGED" "$SR/libgcc_eh.a" 2>/dev/null || true
+          elif [ -n "$UNWIND" ]; then
+            for d in "$SR"/*; do [ -d "$d" ] && sudo cp -f "$UNWIND" "$d/libgcc.a" 2>/dev/null; done
             sudo cp -f "$UNWIND" "$SR/libgcc.a" 2>/dev/null || true
-            sudo cp -f "$UNWIND" "$SR/libgcc_eh.a" 2>/dev/null || true
           fi
           echo "--- shim 内容确认 ---"
           for f in "$SR"/21/libgcc.a "$SR"/libgcc.a; do [ -f "$f" ] && echo "$f $(stat -c%s "$f")B $(ar t "$f" 2>/dev/null | head -2 | tr '\n' ' ')"; done
