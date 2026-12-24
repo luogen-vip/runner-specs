@@ -209,6 +209,11 @@ jobs:
           BUILTINS=$(find "$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib/clang" -name "libclang_rt.builtins-aarch64-android.a" 2>/dev/null | head -1)
           echo "BUILTINS=$BUILTINS"
           if [ -n "$BUILTINS" ]; then ln -sf "$BUILTINS" "$SHIM/libgcc.a"; ln -sf "$BUILTINS" "$SHIM/libgcc_eh.a"; fi
+          # 直接放进 NDK sysroot 各 API 目录，链接器默认搜索路径即可命中
+          SR="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android"
+          for d in "$SR"/*; do [ -d "$d" ] && sudo cp -f "$BUILTINS" "$d/libgcc.a" 2>/dev/null; done
+          sudo cp -f "$BUILTINS" "$SR/libgcc.a" 2>/dev/null || true
+          ls "$SR"/libgcc.a 2>/dev/null && echo "SHIM_OK" || echo "SHIM_FAIL"
           ls -l "$SHIM" 2>/dev/null
           cat > mozconfig <<EOF
           ac_add_options --enable-application=mobile/android
@@ -220,7 +225,6 @@ jobs:
           ac_add_options --disable-lto
           $OPT
           ac_add_options --enable-linker=lld
-          ac_add_options --with-extra-ldflags=-L$SHIM
           ac_add_options --without-wasm-sandboxed-libraries
           mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-android
           EOF
