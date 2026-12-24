@@ -60,6 +60,16 @@ for p in glob.glob("browser/branding/*/locales/*/brand.dtd"):
 for p in glob.glob("browser/branding/*/locales/*/brand.properties"):
     patch(p, brand_props, f"brand.properties {p}")
 
+# ---------- A2. 应用显示名（configure.sh 才允许设置） ----------
+def brand_conf(s):
+    lines = [l for l in s.splitlines() if not l.startswith("MOZ_APP_DISPLAYNAME")]
+    lines.append(f"MOZ_APP_DISPLAYNAME={BRAND_EN}")
+    lines.append(f"MOZ_APP_VENDOR={VENDOR}")
+    return "\n".join(lines) + "\n"
+
+for p in glob.glob("browser/branding/*/configure.sh"):
+    patch(p, brand_conf, f"configure.sh {p}")
+
 # ---------- B. 界面文案去 Firefox 化 ----------
 COUNT = {"n": 0}
 def deffirefox(s):
