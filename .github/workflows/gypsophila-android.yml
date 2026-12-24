@@ -93,6 +93,13 @@ jobs:
           ls "$CT/23.0" 2>/dev/null | head -5
           grep -H "Pkg.Revision" "$CT/23.0/source.properties" 2>/dev/null || echo "no source.properties"
           ls "$CT/23.0/bin" | head -6
+          echo "=== 补装 Android emulator（configure 硬性要求）==="
+          if [ ! -d "$ANDROID_HOME/emulator" ]; then
+            sudo env JAVA_HOME=/usr/lib/jvm/temurin-17-jdk-amd64 ANDROID_HOME="$ANDROID_HOME" \
+              bash -c "yes | '$CT/latest/bin/sdkmanager' --sdk_root='$ANDROID_HOME' 'emulator' 'platform-tools'" > /tmp/emu.log 2>&1 || true
+            tail -5 /tmp/emu.log || true
+          fi
+          ls "$ANDROID_HOME/emulator" 2>/dev/null | head -5 || echo "NO_EMULATOR"
 
       - name: add-swap
         run: |
