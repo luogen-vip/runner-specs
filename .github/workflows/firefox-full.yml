@@ -19,6 +19,10 @@ on:
         description: "parallel jobs"
         required: false
         default: "3"
+      target:
+        description: "mach build target (all or a dir)"
+        required: false
+        default: "all"
 
 jobs:
   build:
@@ -117,7 +121,7 @@ jobs:
           MIN="${{ github.event.inputs.minutes }}"
           J="${{ github.event.inputs.jobs }}"
           S=$(date +%s)
-          ( timeout ${MIN}m ./mach build -j$J > build.log 2>&1 ; echo $? > build.exit ) &
+          ( timeout ${MIN}m ./mach build ${{ github.event.inputs.target }} -v -j$J > build.log 2>&1 ; echo $? > build.exit ) &
           BP=$!
           for i in $(seq 1 $((MIN/5))); do
             sleep 300
