@@ -85,6 +85,10 @@ jobs:
           "$SM" --version
           echo "--- 实际工具版本 ---"
           "$SM.real" --version 2>/dev/null | head -1
+          echo "--- 改 source.properties 版本号 ---"
+          sed -i 's/^Pkg\.Revision=.*/Pkg.Revision=23.0/' "$CT/23.0/source.properties" 2>/dev/null
+          grep -H "Pkg.Revision" "$CT/23.0/source.properties" 2>/dev/null || echo "no source.properties"
+          ls "$CT/23.0/bin" | head -6
 
       - name: add-swap
         run: |
