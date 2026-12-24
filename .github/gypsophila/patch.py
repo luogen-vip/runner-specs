@@ -94,7 +94,7 @@ def add_redir(s):
     entry = (
         '    {"gypsophila", "chrome://browser/content/gypsophila.html",\n'
         '     nsIAboutModule::URI_SAFE_FOR_UNTRUSTED_CONTENT |\n'
-        '         nsIAboutModule::URI_CAN_LOAD_IN_CHILD | nsIAboutModule::ALLOW_SCRIPT},\n'
+        '         nsIAboutModule::URI_MUST_LOAD_IN_CHILD | nsIAboutModule::ALLOW_SCRIPT},\n'
     )
     return s.replace(anchor, anchor + entry, 1)
 patch(REDIR, add_redir, "AboutRedirector 注册 about:gypsophila")
