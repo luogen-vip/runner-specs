@@ -87,6 +87,9 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           if ! command -v cbindgen >/dev/null; then cargo install --locked cbindgen 2>&1 | tail -3; fi
           cbindgen --version
+          rustup target add aarch64-linux-android 2>&1 | tail -2
+          rustup target add x86_64-linux-android 2>&1 | tail -1
+          rustup target list --installed
           echo "$HOME/.cargo/bin" >> $GITHUB_PATH
 
       - name: neuter networking check
