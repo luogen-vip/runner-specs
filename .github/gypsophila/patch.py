@@ -64,7 +64,6 @@ for p in glob.glob("browser/branding/*/locales/*/brand.properties"):
 def brand_conf(s):
     lines = [l for l in s.splitlines() if not l.startswith("MOZ_APP_DISPLAYNAME")]
     lines.append(f"MOZ_APP_DISPLAYNAME={BRAND_EN}")
-    lines.append(f"MOZ_APP_VENDOR={VENDOR}")
     return "\n".join(lines) + "\n"
 
 for p in glob.glob("browser/branding/*/configure.sh"):
