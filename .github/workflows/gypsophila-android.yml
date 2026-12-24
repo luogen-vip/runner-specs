@@ -110,26 +110,24 @@ jobs:
             done
           fi
           ls -l "$HOME/.mozbuild/bundletool.jar" 2>/dev/null || echo "NO_BUNDLETOOL"
-          echo "=== 准备私有 JDK 25（configure 固定路径要求）==="
-          JD="$HOME/.mozbuild/jdk"
-          if [ ! -x "$JD/jdk-25.0.5+8/bin/java" ]; then
-            mkdir -p "$JD"
-            rm -f /tmp/u.txt /tmp/jdk25.tar.gz
-            python3 -c "import json,urllib.request as u;m=json.load(u.urlopen(u.Request('https://api.adoptium.net/v3/assets/latest/25/hotspot?os=linux&architecture=x64&image_type=jdk',headers={'User-Agent':'ci'}),timeout=90));open('/tmp/u.txt','w').write([a['binary']['package']['link'] for a in m if a.get('binary',{}).get('package',{}).get('link')][0])" 2>/dev/null || echo "API_FAIL"
-            URL="$(cat /tmp/u.txt 2>/dev/null)"
-            echo "JDK_URL=$URL"
-            [ -n "$URL" ] && curl -fsSL --retry 5 --retry-all-errors --max-time 900 -o /tmp/jdk25.tar.gz "$URL" || true
-            if [ ! -s /tmp/jdk25.tar.gz ]; then
-              curl -fsSL --retry 5 --retry-all-errors --max-time 900 -o /tmp/jdk25.tar.gz \
-                "https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse" || true
-            fi
-            ls -l /tmp/jdk25.tar.gz 2>/dev/null || echo "NO_TARBALL"
-            tar -xzf /tmp/jdk25.tar.gz -C "$JD" 2>/dev/null && echo "EXTRACT_OK" || echo "EXTRACT_FAIL"
-            D=$(ls -d "$JD"/jdk-25* 2>/dev/null | head -1)
-            if [ -n "$D" ] && [ "$D" != "$JD/jdk-25.0.5+8" ]; then mv "$D" "$JD/jdk-25.0.5+8"; fi
+          echo "=== 私有 JDK 路径准备（优先用镜像自带高版本 JDK，避免外网依赖）==="
+          JD="$HOME/.mozbuild/jdk"; T="$JD/jdk-25.0.5+8"
+          mkdir -p "$JD"
+          ls /usr/lib/jvm 2>/dev/null | head -10
+          if [ ! -x "$T/bin/java" ]; then
+            CAND=$(for d in /usr/lib/jvm/*/; do [ -x "$d/bin/java" ] && echo "${d%/}"; done | sort -V | tail -1)
+            echo "CAND=$CAND"
+            if [ -n "$CAND" ]; then ln -sfn "$CAND" "$T"; fi
           fi
-          ls -d "$JD"/* 2>/dev/null | head -3
-          "$JD/jdk-25.0.5+8/bin/java" -version 2>&1 | head -2 || echo "NO_JDK25"
+          if [ ! -x "$T/bin/java" ]; then
+            echo "本地无可用 JDK，尝试下载"
+            curl -fsSL --retry 5 --retry-all-errors --max-time 900 -o /tmp/jdk25.tar.gz "https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse" || true
+            tar -xzf /tmp/jdk25.tar.gz -C "$JD" 2>/dev/null || echo "EXTRACT_FAIL"
+            D=$(ls -d "$JD"/jdk-25* 2>/dev/null | head -1)
+            if [ -n "$D" ] && [ "$D" != "$T" ]; then mv "$D" "$T"; fi
+          fi
+          ls -l "$T" 2>/dev/null | head -2
+          "$T/bin/java" -version 2>&1 | head -3 || echo "NO_JDK25"
 
       - name: add-swap
         run: |
