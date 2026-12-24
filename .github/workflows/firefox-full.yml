@@ -83,6 +83,8 @@ jobs:
           if ! command -v cbindgen >/dev/null; then cargo install --locked cbindgen 2>&1 | tail -3; fi
           cbindgen --version
           echo "CBINDGEN=$HOME/.cargo/bin/cbindgen" >> $GITHUB_ENV
+          echo "MOZ_LTO_RUST_CROSS=1" >> $GITHUB_ENV
+          echo "MOZ_AUTOMATION=" >> $GITHUB_ENV
 
       - name: configure
         run: |
