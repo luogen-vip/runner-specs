@@ -114,34 +114,15 @@ jobs:
           JD="$HOME/.mozbuild/jdk"
           if [ ! -x "$JD/jdk-25.0.5+8/bin/java" ]; then
             mkdir -p "$JD"
-            python3 - <<'JEOF' || true
-import json, urllib.request, sys
-def get(u):
-    r = urllib.request.Request(u, headers={'User-Agent':'ci'})
-    return urllib.request.urlopen(r, timeout=120).read()
-urls = []
-try:
-    meta = json.loads(get('https://api.adoptium.net/v3/assets/latest/25/hotspot?os=linux&architecture=x64&image_type=jdk'))
-    for a in meta:
-        b = a.get('binary', {}).get('package', {})
-        if b.get('link'):
-            urls.append((b['link'], b.get('name') or 'jdk25.tar.gz'))
-except Exception as e:
-    print('API_FAIL', e, file=sys.stderr)
-urls += [
- ('https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse','eclipse.tar.gz'),
-]
-for link, name in urls:
-    try:
-        print('TRY', link[:110], file=sys.stderr)
-        data = get(link)
-        if len(data) > 50_000_000:
-            open('/tmp/jdk25.tar.gz','wb').write(data)
-            print('GOT', len(data), file=sys.stderr)
-            break
-    except Exception as e:
-        print('FAIL', e, file=sys.stderr)
-JEOF
+            rm -f /tmp/u.txt /tmp/jdk25.tar.gz
+            python3 -c "import json,urllib.request as u;m=json.load(u.urlopen(u.Request('https://api.adoptium.net/v3/assets/latest/25/hotspot?os=linux&architecture=x64&image_type=jdk',headers={'User-Agent':'ci'}),timeout=90));open('/tmp/u.txt','w').write([a['binary']['package']['link'] for a in m if a.get('binary',{}).get('package',{}).get('link')][0])" 2>/dev/null || echo "API_FAIL"
+            URL="$(cat /tmp/u.txt 2>/dev/null)"
+            echo "JDK_URL=$URL"
+            [ -n "$URL" ] && curl -fsSL --retry 5 --retry-all-errors --max-time 900 -o /tmp/jdk25.tar.gz "$URL" || true
+            if [ ! -s /tmp/jdk25.tar.gz ]; then
+              curl -fsSL --retry 5 --retry-all-errors --max-time 900 -o /tmp/jdk25.tar.gz \
+                "https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse" || true
+            fi
             ls -l /tmp/jdk25.tar.gz 2>/dev/null || echo "NO_TARBALL"
             tar -xzf /tmp/jdk25.tar.gz -C "$JD" 2>/dev/null && echo "EXTRACT_OK" || echo "EXTRACT_FAIL"
             D=$(ls -d "$JD"/jdk-25* 2>/dev/null | head -1)
