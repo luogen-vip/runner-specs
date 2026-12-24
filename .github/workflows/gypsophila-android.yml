@@ -110,6 +110,18 @@ jobs:
             done
           fi
           ls -l "$HOME/.mozbuild/bundletool.jar" 2>/dev/null || echo "NO_BUNDLETOOL"
+          echo "=== 准备私有 JDK 25（configure 固定路径要求）==="
+          JD="$HOME/.mozbuild/jdk"
+          if [ ! -x "$JD/jdk-25.0.5+8/bin/java" ]; then
+            mkdir -p "$JD"
+            curl -fsSL --retry 3 --max-time 900 -o /tmp/jdk25.tar.gz \
+              "https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse" || true
+            tar -xzf /tmp/jdk25.tar.gz -C "$JD" 2>/dev/null || true
+            D=$(ls -d "$JD"/jdk-25* 2>/dev/null | head -1)
+            if [ -n "$D" ] && [ "$D" != "$JD/jdk-25.0.5+8" ]; then mv "$D" "$JD/jdk-25.0.5+8"; fi
+          fi
+          ls -d "$JD"/* 2>/dev/null | head -3
+          "$JD/jdk-25.0.5+8/bin/java" -version 2>&1 | head -2 || echo "NO_JDK25"
 
       - name: add-swap
         run: |
