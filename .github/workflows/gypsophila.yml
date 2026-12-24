@@ -103,14 +103,14 @@ jobs:
           ac_add_options --enable-linker=lld
           ac_add_options --without-wasm-sandboxed-libraries
           mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-firefox
-          export MOZ_APP_DISPLAYNAME=Gypsophila
-          export MOZ_APP_VENDOR=Luogen
           EOF
           export PATH="$HOME/.cargo/bin:$PATH"
           S=$(date +%s)
           ./mach configure > configure.log 2>&1
-          echo "configure exit=$? S=$(( $(date +%s) - S ))s"
-          tail -6 configure.log
+          RC=$?
+          echo "CONFIGURE_RC=$RC S=$(( $(date +%s) - S ))s"
+          tail -8 configure.log
+          if [ $RC -ne 0 ]; then echo "=== configure failed ==="; exit 1; fi
 
       - name: build
         run: |
