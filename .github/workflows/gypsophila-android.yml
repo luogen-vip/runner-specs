@@ -151,6 +151,12 @@ jobs:
           grep -n "CMDLINE_TOOLS_VERSION_STRING" python/mozboot/mozboot/android.py | head -3
           sed -i 's/^CMDLINE_TOOLS_VERSION_STRING = .*/CMDLINE_TOOLS_VERSION_STRING = "latest"/' python/mozboot/mozboot/android.py
           grep -n "CMDLINE_TOOLS_VERSION_STRING" python/mozboot/mozboot/android.py | head -3
+          echo "=== 打印检查源码 100-140 行 ==="
+          sed -n '100,140p' build/moz.configure/android-sdk.configure
+          echo "=== 把该文件里的 23.0 换成 latest ==="
+          grep -n '"23\.0"' build/moz.configure/android-sdk.configure | head -5
+          sed -i 's/"23\.0"/"latest"/g' build/moz.configure/android-sdk.configure
+          grep -n 'cmdline-tools\|"latest"' build/moz.configure/android-sdk.configure | head -8
           echo "=== 镜像里真实可用的 cmdline-tools ==="
           ls "$ANDROID_HOME/cmdline-tools"
           ls "$ANDROID_HOME/cmdline-tools/latest/bin" | head -5
