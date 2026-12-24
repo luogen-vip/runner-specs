@@ -118,6 +118,17 @@ jobs:
           EOF
           cat mozconfig
           if [ -d /usr/lib/jvm/java-17-openjdk-amd64 ]; then export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64; fi
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "=== NDK 工具链 ==="; ls "$TC" | grep -E "^clang$|^clang\+\+$|ld.lld" | head -5
+          export CC="$TC/clang"
+          export CXX="$TC/clang++"
+          export AR="$TC/llvm-ar"
+          export NM="$TC/llvm-nm"
+          export RANLIB="$TC/llvm-ranlib"
+          export CFLAGS="-rtlib=compiler-rt"
+          export CXXFLAGS="-rtlib=compiler-rt"
+          export LDFLAGS="-rtlib=compiler-rt"
+          echo "CC=$CC"
           echo "JAVA_HOME=$JAVA_HOME"
           S=$(date +%s)
           ./mach configure > configure.log 2>&1
