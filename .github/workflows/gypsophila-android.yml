@@ -54,6 +54,16 @@ jobs:
           NDK_DIR="$ANDROID_HOME/ndk/${V#ndk;}"
           echo "NDK_DIR=$NDK_DIR" >> $GITHUB_ENV
           cat "$NDK_DIR/source.properties" 2>/dev/null | head -4
+          if [ ! -f "$NDK_DIR/source.properties" ]; then
+            echo "sdkmanager 未装成功，改为直连下载 r30"
+            curl -fL --retry 3 -o /tmp/ndk.zip "https://dl.google.com/android/repository/android-ndk-r30-linux.zip"
+            sudo mkdir -p "$ANDROID_HOME/ndk"
+            sudo unzip -q /tmp/ndk.zip -d "$ANDROID_HOME/ndk"
+            sudo mv "$ANDROID_HOME/ndk/android-ndk-r30" "$NDK_DIR" 2>/dev/null
+            rm -f /tmp/ndk.zip
+          fi
+          ls "$ANDROID_HOME/ndk"
+          cat "$NDK_DIR/source.properties" 2>/dev/null | head -4
 
       - name: fix-cmdline-tools
         run: |
