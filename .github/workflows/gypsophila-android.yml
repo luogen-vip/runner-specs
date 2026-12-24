@@ -41,14 +41,19 @@ jobs:
       - name: install-ndk
         run: |
           set +e
-          NEED="28.2.13676358"
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          if [ ! -d "$ANDROID_HOME/ndk/$NEED" ]; then
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NEED" 2>&1 | tail -5
-          fi
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "=== 可用 ndk;30 ==="
+          "$SM" --list 2>/dev/null | grep -oE "ndk;30[0-9.]*" | sort -u | head -5
+          V=$("$SM" --list 2>/dev/null | grep -oE "ndk;30[0-9.]*" | sort -u | tail -1)
+          if [ -z "$V" ]; then V="ndk;30.0.14904162"; fi
+          echo "安装 $V"
+          yes | "$SM" --install "$V" 2>&1 | tail -4
           ls "$ANDROID_HOME/ndk"
-          cat "$ANDROID_HOME/ndk/$NEED/source.properties" 2>/dev/null | head -5
+          NDK_DIR="$ANDROID_HOME/ndk/${V#ndk;}"
+          echo "NDK_DIR=$NDK_DIR" >> $GITHUB_ENV
+          cat "$NDK_DIR/source.properties" 2>/dev/null | head -4
 
       - name: add-swap
         run: |
@@ -96,7 +101,7 @@ jobs:
           set +e
           cd "$HOME"/firefox-*
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          NDK="${NDK_DIR:-$ANDROID_HOME/ndk/30.0.14904162}"
           if [ "${{ github.event.inputs.optimize }}" = "1" ]; then OPT="ac_add_options --enable-optimize"; else OPT="ac_add_options --disable-optimize"; fi
           cat > mozconfig <<EOF
           ac_add_options --enable-application=mobile/android
