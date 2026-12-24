@@ -133,10 +133,10 @@ jobs:
           E=$(( $(date +%s) - S ))
           echo "BUILD_EXIT=$(cat build.exit 2>/dev/null) BUILD_S=$E"
           echo "BUILD_S=$E" | tee -a "$GITHUB_WORKSPACE"/timing.txt
-          echo "=== error lines ==="
-          grep -E "error:|Error [0-9]|FAILED" build.log | head -20
-          echo "=== tail ==="
-          tail -25 build.log
+          echo "=== rust error context ==="
+          grep -n -B10 -A30 "error\[E\|error: could not\|error: failed\|error: linking" build.log | head -150
+          echo "=== last 200 lines of build.log ==="
+          tail -200 build.log
           du -sh obj-firefox 2>/dev/null
           df -h /
 
