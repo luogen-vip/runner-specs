@@ -185,17 +185,41 @@ jobs:
           (cd /tmp/shim && zip -q -r "$OLDPWD/$D/shim@gypsophila.engine.xpi" manifest.json shim.js)
           ls -lh "$D"
 
+      - name: rebrand-manifest
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          I=obj-firefox/dist/bin/application.ini
+          echo "--- 构建系统里的显示名 ---"
+          grep -i "MOZ_APP_DISPLAYNAME" obj-firefox/config.status | head -3
+          echo "--- 重写前 application.ini ---"
+          head -14 $I
+          sed -i 's/^Name=.*/Name=Gypsophila/; s/^CodeName=.*/CodeName=Gypsophila 满天星引擎/; s/^Vendor=.*/Vendor=罗根/' $I
+          echo "--- 重写后 ---"
+          head -14 $I
+          echo "--- omni.ja 里是否有 about 页 ---"
+          unzip -l obj-firefox/dist/bin/browser/omni.ja 2>/dev/null | grep -i gypsophila | head -3
+          echo "--- 垫片扩展 ---"
+          ls -lh obj-firefox/dist/bin/browser/distribution/extensions/ 2>&1
+
       - name: verify
         run: |
           set +e
           cd "$HOME"/firefox-*
           B=obj-firefox/dist/bin
           ls -lh $B/firefox $B/libxul.so
+          echo "=== VERSION ==="
           $B/firefox --version 2>&1 | head -3
-          echo "--- about:gypsophila 截图 ---"
-          timeout 180 $B/firefox --headless --window-size=1100,1400 --screenshot /tmp/gypsophila.png about:gypsophila 2>&1 | tail -3
-          ls -lh /tmp/gypsophila.png 2>&1
-          cp /tmp/gypsophila.png "$GITHUB_WORKSPACE/gypsophila-about.png" 2>/dev/null
+          echo "=== ABOUT LIST ==="
+          grep -o "gypsophila" $B/browser/omni.ja >/dev/null 2>&1 && echo "omni.ja 命中" || echo "omni.ja 未命中"
+          for t in 1 2 3; do
+            echo "=== about:gypsophila 尝试 $t ==="
+            timeout 120 $B/firefox --headless --window-size=1100,1500 --screenshot /tmp/gyp.png about:gypsophila 2>&1 | grep -viE "headless mode|services.settings|changeset" | tail -4
+            if [ -s /tmp/gyp.png ]; then echo "OK 截图 $(stat -c%s /tmp/gyp.png) 字节"; break; fi
+            sleep 5
+          done
+          ls -lh /tmp/gyp.png 2>&1
+          cp /tmp/gyp.png "$GITHUB_WORKSPACE/gypsophila-about.png" 2>/dev/null
           echo "--- 普通网页截图 ---"
           timeout 180 $B/firefox --headless --screenshot /tmp/web.png about:blank 2>&1 | tail -2
           ls -lh /tmp/web.png 2>&1
