@@ -75,7 +75,9 @@ jobs:
           [ -d "$SRC" ] || SRC="$CT/19.0"
           [ -d "$SRC" ] || SRC=$(ls -d "$CT"/* | head -1)
           echo "SRC=$SRC"
-          if [ ! -d "$CT/23.0" ]; then cp -a "$SRC" "$CT/23.0"; fi
+          if [ ! -d "$CT/23.0" ]; then sudo cp -a "$SRC" "$CT/23.0"; fi
+          sudo chown -R "$(id -u):$(id -g)" "$CT/23.0"
+          ls -ld "$CT"/*
           SM="$CT/23.0/bin/sdkmanager"
           if [ -f "$SM.real" ]; then rm -f "$SM"; mv "$SM.real" "$SM.real.bak"; mv "$SM.real.bak" "$SM.real"; fi
           if [ ! -f "$SM.real" ]; then mv "$SM" "$SM.real"; fi
@@ -86,7 +88,9 @@ jobs:
           echo "--- 实际工具版本 ---"
           "$SM.real" --version 2>/dev/null | head -1
           echo "--- 改 source.properties 版本号 ---"
-          sed -i 's/^Pkg\.Revision=.*/Pkg.Revision=23.0/' "$CT/23.0/source.properties" 2>/dev/null
+          sudo sed -i 's/^Pkg\.Revision=.*/Pkg.Revision=23.0/' "$CT/23.0/source.properties" 2>/dev/null
+          echo "23.0 目录是否就绪: $(ls -d "$CT/23.0" 2>/dev/null || echo NO)"
+          ls "$CT/23.0" 2>/dev/null | head -5
           grep -H "Pkg.Revision" "$CT/23.0/source.properties" 2>/dev/null || echo "no source.properties"
           ls "$CT/23.0/bin" | head -6
 
