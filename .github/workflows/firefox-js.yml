@@ -45,6 +45,15 @@ jobs:
           echo "DEPS_S=$(( $(date +%s) - S ))" | tee -a timing.txt
           clang --version | head -1
 
+      - name: cbindgen
+        run: |
+          set +e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustc --version
+          if ! command -v cbindgen >/dev/null; then cargo install --locked cbindgen 2>&1 | tail -3; fi
+          cbindgen --version
+          echo "CBINDGEN=$HOME/.cargo/bin/cbindgen" >> $GITHUB_ENV
+
       - name: configure
         run: |
           set +e
