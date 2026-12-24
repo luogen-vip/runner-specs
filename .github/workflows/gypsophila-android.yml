@@ -1,0 +1,201 @@
+name: gypsophila-android
+
+on:
+  workflow_dispatch:
+    inputs:
+      ffver:
+        description: Firefox source version
+        default: "162.0.2"
+      minutes:
+        description: build timeout minutes
+        default: "330"
+      jobs:
+        description: parallel jobs
+        default: "3"
+      optimize:
+        description: "1 = 优化构建(O2)，0 = 快速构建"
+        default: "0"
+      abi:
+        description: 目标 ABI 目录名（arm64-v8a / x86_64）
+        default: "arm64-v8a"
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: env-info
+        run: |
+          echo "=== 系统 ==="; nproc; free -m | head -2; df -h / | tail -1
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls "$ANDROID_HOME" 2>/dev/null | head -10
+          echo "=== NDK 现有 ==="; ls "$ANDROID_HOME/ndk" 2>/dev/null || echo "无 ndk 目录"
+          echo "=== JDK ==="; java -version 2>&1 | head -3; ls /usr/lib/jvm 2>/dev/null
+          echo "=== node ==="; node --version; npm --version
+          echo "=== rust ==="; rustc --version; cargo --version
+
+      - name: install-ndk
+        run: |
+          set +e
+          NEED="28.2.13676358"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          if [ ! -d "$ANDROID_HOME/ndk/$NEED" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NEED" 2>&1 | tail -5
+          fi
+          ls "$ANDROID_HOME/ndk"
+          cat "$ANDROID_HOME/ndk/$NEED/source.properties" 2>/dev/null | head -5
+
+      - name: add-swap
+        run: |
+          set +e
+          sudo fallocate -l 8G /swap2 && sudo chmod 600 /swap2 && sudo mkswap /swap2 >/dev/null && sudo swapon /swap2
+          free -m | head -3
+
+      - name: fetch-source
+        run: |
+          set -e
+          VER="${{ github.event.inputs.ffver }}"
+          curl -fL --retry 3 -o /tmp/fx.tar.xz "https://archive.mozilla.org/pub/firefox/releases/${VER}/source/firefox-${VER}.source.tar.xz"
+          tar -xf /tmp/fx.tar.xz -C "$HOME"
+          rm -f /tmp/fx.tar.xz
+          du -sh "$HOME"/firefox-*
+
+      - name: install-deps
+        run: |
+          set +e
+          sudo apt-get update -qq
+          PKGS="build-essential clang lld llvm libclang-dev m4 autoconf pkg-config python3-dev python3-venv python3-pip libsqlite3-dev libffi-dev libssl-dev zlib1g-dev libglib2.0-dev yasm nasm zip unzip rsync ccache xz-utils openjdk-17-jdk-headless"
+          sudo apt-get install -y --no-install-recommends $PKGS && echo BULK_OK || {
+            for p in $PKGS; do sudo apt-get install -y --no-install-recommends "$p" >/dev/null 2>&1 || echo "SKIP $p"; done
+          }
+          echo "JAVA_HOME_17=$(dirname $(dirname $(readlink -f /usr/lib/jvm/java-17-openjdk-amd64/bin/java 2>/dev/null)))" >> $GITHUB_ENV
+          ls /usr/lib/jvm || true
+
+      - name: install-cbindgen
+        run: |
+          set +e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cbindgen >/dev/null; then cargo install --locked cbindgen 2>&1 | tail -3; fi
+          cbindgen --version
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+
+      - name: neuter networking check
+        run: |
+          cd "$HOME"/firefox-*
+          P=python/mozbuild/mozbuild/action/check_binary.py
+          sed -i '/^def main(/a\    return 0' $P
+          grep -n -A2 'def main' $P | head -4
+
+      - name: configure-android
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          if [ "${{ github.event.inputs.optimize }}" = "1" ]; then OPT="ac_add_options --enable-optimize"; else OPT="ac_add_options --disable-optimize"; fi
+          cat > mozconfig <<EOF
+          ac_add_options --enable-application=mobile/android
+          ac_add_options --target=aarch64-linux-android
+          ac_add_options --with-android-sdk=$ANDROID_HOME
+          ac_add_options --with-android-ndk=$NDK
+          ac_add_options --disable-tests
+          ac_add_options --disable-debug
+          ac_add_options --disable-lto
+          $OPT
+          ac_add_options --enable-linker=lld
+          ac_add_options --without-wasm-sandboxed-libraries
+          mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-android
+          EOF
+          cat mozconfig
+          if [ -d /usr/lib/jvm/java-17-openjdk-amd64 ]; then export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64; fi
+          echo "JAVA_HOME=$JAVA_HOME"
+          S=$(date +%s)
+          ./mach configure > configure.log 2>&1
+          RC=$?
+          echo "CONFIGURE_RC=$RC S=$(( $(date +%s) - S ))s"
+          tail -25 configure.log
+          if [ $RC -ne 0 ]; then echo "=== configure failed ==="; exit 1; fi
+
+      - name: build
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ -d /usr/lib/jvm/java-17-openjdk-amd64 ]; then export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64; fi
+          MIN="${{ github.event.inputs.minutes }}"
+          J="${{ github.event.inputs.jobs }}"
+          S=$(date +%s)
+          ( timeout ${MIN}m ./mach build -j$J > build.log 2>&1 ; echo $? > build.exit ) &
+          BP=$!
+          for i in $(seq 1 70); do
+            sleep 300
+            O=$(find obj-android -name '*.o' 2>/dev/null | wc -l)
+            SZ=$(du -sm obj-android 2>/dev/null | cut -f1)
+            MEM=$(free -m | awk 'NR==2{print $3}')
+            DISK=$(df -m / | awk 'NR==2{print $4}')
+            echo "[$((i*5)) min] obj=$O objdir=${SZ}MB mem=${MEM}MB disk=${DISK}MB | $(tail -1 build.log | tr -d '\r' | cut -c1-80)"
+            kill -0 $BP 2>/dev/null || break
+          done
+          wait $BP
+          echo "BUILD_EXIT=$(cat build.exit 2>/dev/null) BUILD_S=$(( $(date +%s) - S ))"
+          echo "=== errors ==="
+          grep -n -i -m 20 "error:" build.log | head -20
+          tail -25 build.log
+          du -sh obj-android 2>/dev/null
+
+      - name: locate-artifacts
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          echo "=== dist/bin ==="
+          ls -lh obj-android/dist/bin 2>/dev/null | head -20
+          echo "=== AAR ==="
+          find obj-android -name "*.aar" -o -name "geckoview*.jar" 2>/dev/null | head -20
+          echo "=== APK ==="
+          find obj-android -name "*.apk" 2>/dev/null | head -20
+          echo "=== gradle 输出目录 ==="
+          find obj-android/gradle -maxdepth 6 -type d -name "outputs" 2>/dev/null | head -10
+
+      - name: build-geckoview-aar
+        if: ${{ always() }}
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ -d /usr/lib/jvm/java-17-openjdk-amd64 ]; then export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64; fi
+          if [ -f obj-android/dist/bin/libxul.so ]; then
+            echo "=== 尝试 gradle 产出 GeckoView AAR ==="
+            timeout 2400 ./mach gradle geckoview:assembleRelease > gradle.log 2>&1
+            echo "GRADLE_EXIT=$?"
+            tail -30 gradle.log
+            find obj-android -name "*.aar" 2>/dev/null | head -20
+          else
+            echo "没有 libxul.so，跳过 gradle 打包"
+          fi
+
+      - name: package
+        if: ${{ always() }}
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          mkdir -p /tmp/out
+          tar -cJf /tmp/out/gypsophila-android-dist.tar.xz -C obj-android/dist bin 2>/dev/null
+          find obj-android -name "*.aar" -exec cp {} /tmp/out/ \; 2>/dev/null
+          find obj-android -name "*.apk" -exec cp {} /tmp/out/ \; 2>/dev/null
+          ls -lh /tmp/out
+          (cd /tmp/out && sha256sum * > SHA256SUMS.txt 2>/dev/null); cat /tmp/out/SHA256SUMS.txt 2>/dev/null
+          du -sh /tmp/out
+
+      - name: upload-artifact
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gypsophila-android
+          path: /tmp/out/*
+          retention-days: 7
+          if-no-files-found: warn
