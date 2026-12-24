@@ -55,6 +55,21 @@ jobs:
           echo "NDK_DIR=$NDK_DIR" >> $GITHUB_ENV
           cat "$NDK_DIR/source.properties" 2>/dev/null | head -4
 
+      - name: fix-cmdline-tools
+        run: |
+          set +e
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          CT="$ANDROID_HOME/cmdline-tools"
+          ls "$CT"
+          SRC="$CT/latest"
+          [ -d "$SRC" ] || SRC="$CT/19.0"
+          [ -d "$SRC" ] || SRC=$(ls -d "$CT"/* | head -1)
+          echo "SRC=$SRC"
+          if [ ! -d "$CT/23.0" ]; then cp -a "$SRC" "$CT/23.0"; fi
+          ls "$CT"
+          ls "$CT/23.0/bin" | head -5
+          "$CT/23.0/bin/sdkmanager" --version 2>&1 | head -2
+
       - name: add-swap
         run: |
           set +e
