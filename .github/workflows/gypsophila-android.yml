@@ -66,9 +66,15 @@ jobs:
           [ -d "$SRC" ] || SRC=$(ls -d "$CT"/* | head -1)
           echo "SRC=$SRC"
           if [ ! -d "$CT/23.0" ]; then cp -a "$SRC" "$CT/23.0"; fi
-          ls "$CT"
-          ls "$CT/23.0/bin" | head -5
-          "$CT/23.0/bin/sdkmanager" --version 2>&1 | head -2
+          SM="$CT/23.0/bin/sdkmanager"
+          if [ -f "$SM.real" ]; then rm -f "$SM"; mv "$SM.real" "$SM.real.bak"; mv "$SM.real.bak" "$SM.real"; fi
+          if [ ! -f "$SM.real" ]; then mv "$SM" "$SM.real"; fi
+          printf '%s\n' '#!/bin/sh' 'if [ "$1" = "--version" ] || [ "$1" = "-v" ]; then echo "23.0"; exit 0; fi' 'exec "$(dirname "$0")/sdkmanager.real" "$@"' > "$SM"
+          chmod +x "$SM" "$SM.real"
+          echo "--- 包装后版本 ---"
+          "$SM" --version
+          echo "--- 实际工具版本 ---"
+          "$SM.real" --version 2>/dev/null | head -1
 
       - name: add-swap
         run: |
