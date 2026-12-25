@@ -30,8 +30,12 @@ jobs:
           tar -xf *.tar.xz
           FX=$(find . -maxdepth 4 -type f -name firefox | head -1)
           chmod +x "$FX"
+          D=$(dirname "$(readlink -f "$FX")")
           echo "FX=$(readlink -f "$FX")" >> "$GITHUB_ENV"
-          "$FX" --version || true
+          echo "LD_LIBRARY_PATH=$D" >> "$GITHUB_ENV"
+          echo "--- 包里符号链接是否断裂 ---"
+          find "$D" -maxdepth 1 -type l ! -exec test -e {} \; -print 2>/dev/null | head -5
+          LD_LIBRARY_PATH="$D" "$FX" --version || true
       - name: 装驱动
         run: |
           pip3 install -q selenium
