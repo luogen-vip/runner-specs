@@ -269,18 +269,11 @@ jobs:
           echo "PREFS_PARSE_ERRORS=$NERR"
           echo "=== 兼容补丁是否被引擎接受 ==="
           if [ -f /tmp/vp/extensions.json ]; then
-            echo "插件记录数: $(grep -o '"id":' /tmp/vp/extensions.json | wc -l)"
-            grep -o '"id":"[^"]*"' /tmp/vp/extensions.json | head -5
-            python3 - <<'PYEOF'
-import json
-try:
-    d=json.load(open('/tmp/vp/extensions.json'))
-    for a in d.get('addons', []):
-        if 'gypsophila' in str(a.get('id','')):
-            print('ADDON', a.get('id'), 'active=', a.get('active'), 'appDisabled=', a.get('appDisabled'), 'userDisabled=', a.get('userDisabled'), 'signedState=', a.get('signedState'))
-except Exception as e:
-    print('ADDON_PARSE_FAIL', e)
-PYEOF
+            echo "插件记录数: $(grep -o '\"id\":' /tmp/vp/extensions.json | wc -l)"
+            grep -o '\"id\": *\"[^\"]*gypsophila[^\"]*\"' /tmp/vp/extensions.json | head -3
+            echo "active=true 数量: $(grep -o '\"active\": *true' /tmp/vp/extensions.json | wc -l)"
+            echo "appDisabled=true 数量: $(grep -o '\"appDisabled\": *true' /tmp/vp/extensions.json | wc -l)"
+            echo "signedState: $(grep -o '\"signedState\": *[0-9]*' /tmp/vp/extensions.json | head -3)"
           else
             echo "NO_EXTENSIONS_JSON"
           fi
