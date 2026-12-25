@@ -59,22 +59,22 @@ FEATURES = [
 ]
 
 BENCH = r"""
-function t(f){var s=performance.now();f();return performance.now()-s;}
+function t(f){var a=[];for(var w=0;w<2;w++){f();}for(var i=0;i<5;i++){var s=performance.now();f();a.push(performance.now()-s);}a.sort(function(x,y){return x-y});return a[2];}
 var r={};
-r.sort=t(function(){var a=[];for(var i=0;i<300000;i++)a.push((i*2654435761)%1000003);a.sort(function(x,y){return x-y});});
-r.json=t(function(){var o=[];for(var i=0;i<4000;i++)o.push({i:i,s:'x'+i,a:[1,2,3]});var s=JSON.stringify(o);JSON.parse(s);});
-r.strcat=t(function(){var s='';for(var i=0;i<60000;i++)s+='ab'+i;});
-r.dom=t(function(){var d=document.createDocumentFragment();for(var i=0;i<20000;i++){var e=document.createElement('div');e.className='c';e.textContent='n'+i;d.appendChild(e);}document.body.appendChild(d);});
+r.sort=t(function(){var a=[];for(var i=0;i<800000;i++)a.push((i*2654435761)%1000003);a.sort(function(x,y){return x-y});});
+r.json=t(function(){var o=[];for(var i=0;i<60000;i++)o.push({i:i,s:'x'+i,a:[1,2,3]});var s=JSON.stringify(o);JSON.parse(s);});
+r.strcat=t(function(){var s='';for(var i=0;i<600000;i++)s+='ab'+i;});
+r.dom=t(function(){var f=document.createDocumentFragment();for(var i=0;i<60000;i++){var e=document.createElement('div');e.className='c';e.textContent='n'+i;f.appendChild(e);}var st=document.getElementById('stage');st.appendChild(f);st.offsetHeight;st.textContent='';});
 r.layout=t(function(){document.body.offsetHeight;});
 r.restyle=t(function(){document.body.className='x';document.body.offsetHeight;document.body.className='';});
-r.canvas=t(function(){var c=document.createElement('canvas');c.width=400;c.height=400;var g=c.getContext('2d');for(var i=0;i<20000;i++){g.fillStyle=i%2?'#f00':'#00f';g.fillRect(i%400,(i*7)%400,4,4);}});
+r.canvas=t(function(){var c=document.createElement('canvas');c.width=400;c.height=400;var g=c.getContext('2d');for(var i=0;i<120000;i++){g.fillStyle=i%2?'#f00':'#00f';g.fillRect(i%400,(i*7)%400,4,4);}});
 r.math=t(function(){var s=0;for(var i=0;i<2000000;i++)s+=Math.sqrt(i)*Math.sin((i%360)*0.017);});
 JSON.stringify(r);
 """
 
 PAGE_TPL = """<!doctype html><meta charset=utf-8><title>bench</title>
 <style>.c{color:red;padding:1px}#g{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}</style>
-<div id=g><div class=c>1</div><div class=c>2</div><div class=c>3</div></div>
+<div id=stage></div><div id=g><div class=c>1</div><div class=c>2</div><div class=c>3</div></div>
 <script>
 var FEATURES = __FEATURES__;
 var BENCH = __BENCH__;
@@ -136,7 +136,15 @@ def suite(name, driver):
         res["bench"] = {k: round(v, 1) for k, v in json.loads(driver.execute_script("return window.__bench()")).items()}
     except Exception as e:
         res["page_error"] = str(e).split("\n")[0][:160]
-    res["sites"] = {u: run_site(driver, u) for u in SITES}
+    sites = {}
+    for u in SITES:
+        reps = [run_site(driver, u) for _ in range(3)]
+        best = sorted(reps, key=lambda r: r.get("load_ms", 1 << 30))
+        med = best[1]
+        med["reps"] = [r.get("load_ms") for r in reps]
+        med["errors"] = [r["error"] for r in reps if "error" in r][:1]
+        sites[u] = med
+    res["sites"] = sites
     return res
 
 
