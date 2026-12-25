@@ -228,9 +228,19 @@ jobs:
         run: |
           set +e
           cd "$HOME"/firefox-*
-          tar -cJf /tmp/gypsophila-engine.tar.xz -C obj-firefox/dist bin
+          # -h 解引用符号链接，否则包内库指向构建机绝对路径，换机即断链
+          tar -chJf /tmp/gypsophila-engine.tar.xz -C obj-firefox/dist bin
           ls -lh /tmp/gypsophila-engine.tar.xz
           sha256sum /tmp/gypsophila-engine.tar.xz | tee /tmp/SHA256SUMS.txt
+          echo "=== 解包自检（模拟他机运行）==="
+          rm -rf /tmp/verify && mkdir -p /tmp/verify
+          tar -xf /tmp/gypsophila-engine.tar.xz -C /tmp/verify
+          echo "断链数量: $(find /tmp/verify -type l ! -exec test -e {} \; -print 2>/dev/null | wc -l)"
+          D=/tmp/verify/bin
+          chmod +x "$D/firefox"
+          LD_LIBRARY_PATH="$D" "$D/firefox" --version 2>&1 | tail -3
+          LD_LIBRARY_PATH="$D" "$D/firefox" --headless --no-remote --profile /tmp/vp --screenshot /tmp/vs.png about:blank 2>&1 | tail -5
+          ls -l /tmp/vs.png 2>/dev/null && echo "SELFCHECK_SCREENSHOT_OK" || echo "SELFCHECK_SCREENSHOT_FAIL"
 
       - name: upload-artifact
         uses: actions/upload-artifact@v4
