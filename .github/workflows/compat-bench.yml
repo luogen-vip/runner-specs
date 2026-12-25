@@ -38,6 +38,16 @@ jobs:
           curl -sL -o /tmp/gd.tgz https://github.com/mozilla/geckodriver/releases/download/v0.35.0/geckodriver-v0.35.0-linux64.tar.gz
           tar -xzf /tmp/gd.tgz -C /tmp && sudo mv /tmp/geckodriver /usr/local/bin/ && geckodriver --version | head -1
           (which google-chrome || which google-chrome-stable || echo NO_CHROME)
+      - name: 启动诊断
+        run: |
+          set +e
+          DIR=$(dirname "$FX")
+          echo "DIR=$DIR"; ls "$DIR" | head -8
+          echo "--- 缺失依赖 ---"
+          ldd "$DIR"/libxul.so 2>/dev/null | grep "not found" | head -10
+          echo "--- 直接 headless 截图 ---"
+          "$FX" --headless --no-remote --profile /tmp/p1 --screenshot /tmp/s.png about:blank 2>&1 | tail -15
+          ls -l /tmp/s.png 2>/dev/null || echo NO_SCREENSHOT
       - name: 跑对比
         run: |
           python3 bench/bench.py 2>&1 | tail -30
