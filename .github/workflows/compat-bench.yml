@@ -10,6 +10,10 @@ on:
         description: "资产所在仓库"
         required: true
         default: "luogen-vip/runner-specs"
+      run_id:
+        description: "若非空，则直接从该 run 的 artifact 取引擎"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -26,8 +30,13 @@ jobs:
         run: |
           set -e
           mkdir -p eng && cd eng
-          gh release download gypsophila-v0.1-20261224-1123 -R "${{ inputs.engine_repo }}" -p "${{ inputs.engine_asset }}"
-          tar -xf *.tar.xz
+          if [ -n "${{ inputs.run_id }}" ]; then
+            gh run download "${{ inputs.run_id }}" -R "${{ github.repository }}" -n gypsophila-engine
+            for f in *.tar.xz; do [ -f "$f" ] && tar -xf "$f"; done
+          else
+            gh release download gypsophila-v0.1-20261224-1123 -R "${{ inputs.engine_repo }}" -p "${{ inputs.engine_asset }}"
+            tar -xf *.tar.xz
+          fi
           FX=$(find . -maxdepth 4 -type f -name firefox | head -1)
           chmod +x "$FX"
           D=$(dirname "$(readlink -f "$FX")")
@@ -50,6 +59,7 @@ jobs:
           echo "--- 缺失依赖 ---"
           ldd "$DIR"/libxul.so 2>/dev/null | grep "not found" | head -10
           echo "--- 直接 headless 截图 ---"
+          mkdir -p /tmp/p1
           "$FX" --headless --no-remote --profile /tmp/p1 --screenshot /tmp/s.png about:blank 2>&1 | tail -15
           ls -l /tmp/s.png 2>/dev/null || echo NO_SCREENSHOT
       - name: 跑对比
