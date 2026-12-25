@@ -1,0 +1,50 @@
+name: publish-android-aar
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "要发布的构建 run id"
+        required: true
+        default: "51695430522"
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: 拉取该次构建的 artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p dl && cd dl
+          gh run download "${{ github.event.inputs.run_id }}" -R "${{ github.repository }}" -n gypsophila-android
+          ls -l
+          for f in *.tar.xz *.zip; do [ -f "$f" ] && tar -tf "$f" >/dev/null 2>&1 && tar -xf "$f" || true; done
+          echo "=== 解出文件 ==="
+          find . -maxdepth 2 -type f -printf "%s %p\n" | sort -rn | head -20
+      - name: 创建 Release 并上传
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="gypsophila-android-v0.1-$(date -u +%Y%m%d-%H%M)"
+          echo "TAG=$TAG" >> $GITHUB_ENV
+          gh release create "$TAG" -R "${{ github.repository }}" \
+            --title "满天星引擎 安卓内核 v0.1 (GeckoView AAR)" \
+            --notes "基于 Gecko 162.0.2 源码为 aarch64-linux-android 交叉编译，产物为 GeckoView AAR（可被安卓浏览器加载/集成）。构建 run: ${{ github.event.inputs.run_id }}"
+          shopt -s globstar nullglob
+          n=0
+          for f in dl/**/*.aar dl/**/*.tar.xz dl/**/SHA256SUMS.txt; do
+            [ -f "$f" ] || continue
+            base=$(basename "$f")
+            echo "上传 $base ($(stat -c%s "$f") B)"
+            gh release upload "$TAG" "$f" -R "${{ github.repository }}" --clobber
+            n=$((n+1))
+          done
+          echo "共上传 $n 个文件"
+      - name: 输出下载地址
+        run: |
+          echo "https://github.com/${{ github.repository }}/releases/tag/${{ env.TAG }}"
