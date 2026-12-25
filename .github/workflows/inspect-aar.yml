@@ -1,0 +1,36 @@
+name: inspect-aar
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "构建 run id"
+        required: true
+        default: "51695430522"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 下载并检查
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p dl && cd dl
+          gh run download "${{ github.event.inputs.run_id }}" -R "${{ github.repository }}" -n gypsophila-android
+          ls -l
+          TAR=$(ls *.tar.xz | head -1)
+          mkdir -p x && tar -xf "$TAR" -C x
+          echo "=== 包内文件（前 15 大） ==="
+          find x -type f -printf "%s %p\n" | sort -rn | head -15
+          AAR=$(ls x/*/geckoview-release.aar 2>/dev/null || find x -name "geckoview-release.aar" | head -1)
+          echo "AAR=$AAR"
+          echo "=== AAR 内 arm64 原生库 ==="
+          unzip -l "$AAR" | grep -E "\.so$" | sort -k1 -rn | head -15
+          echo "=== AAR 内 .so 总计 ==="
+          unzip -l "$AAR" | grep -cE "\.so$" || true
+          echo "=== 引擎版本字符串 ==="
+          unzip -p "$AAR" jni/arm64-v8a/libxul.so 2>/dev/null | strings | grep -m5 -E "Gecko|162\.0" || echo "no libxul in jni"
