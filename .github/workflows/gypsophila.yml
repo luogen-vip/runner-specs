@@ -165,6 +165,7 @@ jobs:
           (function () {
             try {
               var w = window.wrappedJSObject;
+              if (w) { try { w.__gypShim = 1; } catch (e) {} }
               if (w && !w.chrome) {
                 w.chrome = {
                   app: { isInstalled: false, InstallState: {}, RunningState: {} },
@@ -194,6 +195,9 @@ jobs:
           pref("extensions.autoDisableScopes", 0);
           pref("extensions.enabledScopes", 15);
           pref("extensions.installDistroAddons", true);
+          pref("dom.webgpu.enabled", true);
+          pref("dom.payments.request.enabled", true);
+          pref("dom.ipc.processCount", 8);
           js
           sed -i 's/^ *//' "$P/gypsophila-compat.js"
           sed -i 's/^js$/}/' "$P/gypsophila-compat.js"
@@ -253,6 +257,7 @@ jobs:
           D=/tmp/verify/bin
           chmod +x "$D/firefox"
           LD_LIBRARY_PATH="$D" "$D/firefox" --version 2>&1 | tail -3
+          mkdir -p /tmp/vp
           LD_LIBRARY_PATH="$D" "$D/firefox" --headless --no-remote --profile /tmp/vp --screenshot /tmp/vs.png about:blank 2>&1 | tail -5
           ls -l /tmp/vs.png 2>/dev/null && echo "SELFCHECK_SCREENSHOT_OK" || echo "SELFCHECK_SCREENSHOT_FAIL"
 
