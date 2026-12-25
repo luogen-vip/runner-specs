@@ -1,0 +1,43 @@
+name: compat-bench
+on:
+  workflow_dispatch:
+    inputs:
+      engine_asset:
+        description: "桌面引擎 release 资产名"
+        required: true
+        default: "gypsophila-engine-162.0.2-linux-x86_64.tar.xz"
+      engine_repo:
+        description: "资产所在仓库"
+        required: true
+        default: "luogen-vip/runner-specs"
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: bench
+      - name: 取我们的引擎
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p eng && cd eng
+          gh release download gypsophila-v0.1-20261224-1123 -R "${{ inputs.engine_repo }}" -p "${{ inputs.engine_asset }}"
+          tar -xf *.tar.xz
+          FX=$(find . -maxdepth 4 -type f -name firefox | head -1)
+          chmod +x "$FX"
+          echo "FX=$(readlink -f "$FX")" >> "$GITHUB_ENV"
+          "$FX" --version || true
+      - name: 装驱动
+        run: |
+          pip3 install -q selenium
+          curl -sL -o /tmp/gd.tgz https://github.com/mozilla/geckodriver/releases/download/v0.35.0/geckodriver-v0.35.0-linux64.tar.gz
+          tar -xzf /tmp/gd.tgz -C /tmp && sudo mv /tmp/geckodriver /usr/local/bin/ && geckodriver --version | head -1
+          (which google-chrome || which google-chrome-stable || echo NO_CHROME)
+      - name: 跑对比
+        run: |
+          python3 bench/bench.py 2>&1 | tail -30
