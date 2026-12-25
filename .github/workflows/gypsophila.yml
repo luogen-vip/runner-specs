@@ -190,18 +190,22 @@ jobs:
           echo "=== 写入兼容 prefs ==="
           P=obj-firefox/dist/bin/defaults/pref
           mkdir -p "$P"
-          cat > "$P/gypsophila-compat.js" <<'JS'
-          pref("xpinstall.signatures.required", false);
-          pref("extensions.autoDisableScopes", 0);
-          pref("extensions.enabledScopes", 15);
-          pref("extensions.installDistroAddons", true);
-          pref("dom.webgpu.enabled", true);
-          pref("dom.payments.request.enabled", true);
-          pref("dom.ipc.processCount", 8);
-          js
-          sed -i 's/^ *//' "$P/gypsophila-compat.js"
-          sed -i 's/^js$/}/' "$P/gypsophila-compat.js"
-          cat "$P/gypsophila-compat.js"
+          F="$P/gypsophila-compat.js"
+          : > "$F"
+          for kv in \
+            "xpinstall.signatures.required=false" \
+            "extensions.autoDisableScopes=0" \
+            "extensions.enabledScopes=15" \
+            "extensions.installDistroAddons=true" \
+            "dom.webgpu.enabled=true" \
+            "dom.payments.request.enabled=true" \
+            "dom.ipc.processCount=8"; do
+            k="${kv%%=*}"; v="${kv#*=}"
+            printf 'pref("%s", %s);\n' "$k" "$v" >> "$F"
+          done
+          echo "--- prefs 文件内容 ---"
+          cat "$F"
+          echo "--- prefs 行数: $(wc -l < "$F") ---"
 
       - name: rebrand-manifest
         run: |
@@ -260,6 +264,26 @@ jobs:
           mkdir -p /tmp/vp
           LD_LIBRARY_PATH="$D" "$D/firefox" --headless --no-remote --profile /tmp/vp --screenshot /tmp/vs.png about:blank 2>&1 | tail -5
           ls -l /tmp/vs.png 2>/dev/null && echo "SELFCHECK_SCREENSHOT_OK" || echo "SELFCHECK_SCREENSHOT_FAIL"
+          echo "=== prefs 解析错误检查 ==="
+          NERR=$(LD_LIBRARY_PATH="$D" "$D/firefox" --version 2>&1 | grep -c "prefs parse error")
+          echo "PREFS_PARSE_ERRORS=$NERR"
+          echo "=== 兼容补丁是否被引擎接受 ==="
+          if [ -f /tmp/vp/extensions.json ]; then
+            echo "插件记录数: $(grep -o '"id":' /tmp/vp/extensions.json | wc -l)"
+            grep -o '"id":"[^"]*"' /tmp/vp/extensions.json | head -5
+            python3 - <<'PYEOF'
+import json
+try:
+    d=json.load(open('/tmp/vp/extensions.json'))
+    for a in d.get('addons', []):
+        if 'gypsophila' in str(a.get('id','')):
+            print('ADDON', a.get('id'), 'active=', a.get('active'), 'appDisabled=', a.get('appDisabled'), 'userDisabled=', a.get('userDisabled'), 'signedState=', a.get('signedState'))
+except Exception as e:
+    print('ADDON_PARSE_FAIL', e)
+PYEOF
+          else
+            echo "NO_EXTENSIONS_JSON"
+          fi
 
       - name: upload-artifact
         uses: actions/upload-artifact@v4
