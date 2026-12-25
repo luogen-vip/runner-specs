@@ -1,0 +1,239 @@
+name: patch-shim
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "源构建 run id"
+        required: true
+        default: ""
+      release_tag:
+        description: "资产上传到的 tag"
+        required: true
+        default: "gypsophila-v0.1-20261224-1123"
+      asset_name:
+        description: "新资产名"
+        required: true
+        default: "gypsophila-engine-162.0.2-p1.tar.xz"
+permissions:
+  contents: write
+  actions: read
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: bench
+
+      - name: 取引擎产物
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/e && cd /tmp/e
+          gh run download "${{ inputs.run_id }}" -R "${{ github.repository }}" -n gypsophila-engine
+          T=$(find . -name "*.tar.xz" | head -1)
+          echo "TAR=$T"
+          mkdir -p x && tar -xf "$T" -C x
+          echo "--- 顶层结构 ---"
+          ls -A x
+          find x -maxdepth 5 -type d -name extensions | head -5
+
+      - name: 重建 MV2 垫片
+        run: |
+          set -e
+          rm -rf /tmp/shim && mkdir -p /tmp/shim && cd /tmp/shim
+          cat > manifest.json <<'JSON'
+          {
+            "manifest_version": 2,
+            "name": "Gypsophila 兼容垫片",
+            "version": "1.1.0",
+            "browser_specific_settings": {
+              "gecko": { "id": "shim@gypsophila.engine", "strict_min_version": "115.0" }
+            },
+            "permissions": ["<all_urls>"],
+            "content_scripts": [{
+              "matches": ["<all_urls>"],
+              "match_about_blank": true,
+              "all_frames": true,
+              "run_at": "document_start",
+              "js": ["shim.js"]
+            }]
+          }
+          JSON
+          cat > shim.js <<'JS'
+          (function () {
+            var w;
+            try { w = window.wrappedJSObject; } catch (e) { return; }
+            if (!w) { return; }
+            try { w.__gypShim = 1; } catch (e) {}
+
+            function mk(o) {
+              try { return cloneInto(o, w, { cloneFunctions: true, wrapReflectors: false }); }
+              catch (e) { return null; }
+            }
+
+            try {
+              if (!w.chrome) {
+                var shim = {
+                  app: {
+                    isInstalled: false,
+                    InstallState: { DISABLED: "disabled", INSTALLED: "installed", NOT_INSTALLED: "not_installed" },
+                    RunningState: { CANNOT_RUN: "cannot_run", READY_TO_RUN: "ready_to_run", RUNNING: "running" },
+                    getDetails: function () { return null; },
+                    getIsInstalled: function () { return false; },
+                    runningState: function () { return "cannot_run"; }
+                  },
+                  runtime: {
+                    id: undefined,
+                    getManifest: function () { return null; },
+                    getURL: function (p) { return String(p); },
+                    sendMessage: function () {},
+                    connect: function () {
+                      return {
+                        onDisconnect: { addListener: function () {}, removeListener: function () {} },
+                        onMessage: { addListener: function () {}, removeListener: function () {} },
+                        postMessage: function () {},
+                        disconnect: function () {}
+                      };
+                    },
+                    OnInstalledReason: { CHROME_UPDATE: "chrome_update", INSTALL: "install", SHARED_MODULE_UPDATE: "shared_module_update", UPDATE: "update" },
+                    OnRestartRequiredReason: { APP_UPDATE: "app_update", OS_UPDATE: "os_update", PERIODIC: "periodic" },
+                    PlatformArch: { ARM: "arm", ARM64: "arm64", MIPS: "mips", MIPS64: "mips64", X86_32: "x86-32", X86_64: "x86-64" },
+                    PlatformOs: { ANDROID: "android", CROS: "cros", LINUX: "linux", MAC: "mac", OPENBSD: "openbsd", WIN: "win" },
+                    RequestUpdateCheckStatus: { NO_UPDATE: "no_update", THROTTLED: "throttled", UPDATE_AVAILABLE: "update_available" }
+                  },
+                  loadTimes: function () {
+                    var t = (performance.timeOrigin || Date.now()) / 1000;
+                    return {
+                      requestTime: t, startLoadTime: t, commitLoadTime: t,
+                      finishDocumentLoadTime: 0, finishLoadTime: 0,
+                      firstPaintTime: 0, firstPaintAfterLoadTime: 0,
+                      navigationType: "Other", wasFetchedViaSpdy: true, wasNpnNegotiated: true,
+                      npnNegotiatedProtocol: "h2", wasAlternateProtocolAvailable: false, connectionInfo: "h2"
+                    };
+                  },
+                  csi: function () {
+                    return { startE: Date.now(), onloadT: Date.now(), pageT: performance.now(), tran: 15 };
+                  },
+                  webstore: undefined
+                };
+                var c = mk(shim);
+                if (c) {
+                  try {
+                    w.chrome = c;
+                  } catch (e1) {
+                    try { Object.defineProperty(w, "chrome", { value: c, configurable: true, writable: true }); } catch (e2) {}
+                  }
+                }
+              }
+            } catch (e) {}
+
+            try {
+              var nav = w.navigator;
+              if (nav && !nav.userAgentData) {
+                var ua = {
+                  brands: [
+                    { brand: "Gypsophila", version: "162" },
+                    { brand: "Chromium", version: "162" },
+                    { brand: "Not)A;Brand", version: "99" }
+                  ],
+                  mobile: false,
+                  platform: "Linux",
+                  getHighEntropyValues: function (hints) {
+                    return Promise.resolve({
+                      architecture: "x86",
+                      bitness: "64",
+                      brands: [
+                        { brand: "Gypsophila", version: "162" },
+                        { brand: "Chromium", version: "162" },
+                        { brand: "Not)A;Brand", version: "99" }
+                      ],
+                      fullVersionList: [
+                        { brand: "Gypsophila", version: "162.0.2" },
+                        { brand: "Chromium", version: "162.0.2" },
+                        { brand: "Not)A;Brand", version: "99.0.0.0" }
+                      ],
+                      mobile: false,
+                      model: "",
+                      platform: "Linux",
+                      platformVersion: "6.8.0",
+                      uaFullVersion: "162.0.2",
+                      wow64: false
+                    });
+                  },
+                  toJSON: function () {
+                    return {
+                      brands: [
+                        { brand: "Gypsophila", version: "162" },
+                        { brand: "Chromium", version: "162" },
+                        { brand: "Not)A;Brand", version: "99" }
+                      ],
+                      mobile: false,
+                      platform: "Linux"
+                    };
+                  }
+                };
+                var d = mk(ua);
+                if (d) {
+                  try { Object.defineProperty(nav, "userAgentData", { value: d, configurable: true }); } catch (e3) {}
+                }
+              }
+            } catch (e) {}
+          })();
+          JS
+          zip -q -r /tmp/shim.xpi manifest.json shim.js
+          unzip -l /tmp/shim.xpi | tail -4
+          python3 -c "import json;json.load(open('manifest.json'));print('MANIFEST_JSON_OK')"
+
+      - name: 替换进 dist 并重打包
+        run: |
+          set -e
+          cd /tmp/e/x
+          D=$(find . -maxdepth 6 -type d -path "*/dist/bin/browser/distribution/extensions" | head -1)
+          echo "D=$D"
+          if [ -z "$D" ]; then
+            D=$(find . -maxdepth 6 -type d -name distribution | head -1)/extensions
+            mkdir -p "$D"
+          fi
+          mkdir -p "$D"
+          rm -f "$D"/*.xpi
+          cp /tmp/shim.xpi "$D/shim@gypsophila.engine.xpi"
+          ls -lh "$D"
+          echo "--- 重打包（解引用符号链接）---"
+          N=$(ls -A | wc -l)
+          if [ "$N" -eq 1 ]; then
+            tar -chJf /tmp/out.tar.xz "$(ls -A | head -1)"
+          else
+            tar -chJf /tmp/out.tar.xz $(ls -A)
+          fi
+          ls -lh /tmp/out.tar.xz
+
+      - name: 解包自检
+        run: |
+          set +e
+          rm -rf /tmp/v && mkdir -p /tmp/v && tar -xf /tmp/out.tar.xz -C /tmp/v
+          FX=$(find /tmp/v -maxdepth 4 -type f -name firefox | head -1)
+          chmod +x "$FX"
+          DIR=$(dirname "$(readlink -f "$FX")")
+          echo "FX=$FX"
+          echo "--- 断链 ---"
+          find "$DIR" -maxdepth 1 -type l ! -exec test -e {} \; -print 2>/dev/null | head -5
+          echo "断链数量: $(find "$DIR" -maxdepth 1 -type l ! -exec test -e {} \; -print 2>/dev/null | wc -l)"
+          echo "--- XPI 内容 ---"
+          unzip -l "$DIR/browser/distribution/extensions/shim@gypsophila.engine.xpi" | tail -4
+          echo "--- 启动 ---"
+          mkdir -p /tmp/vp2
+          LD_LIBRARY_PATH="$DIR" "$FX" --version
+          LD_LIBRARY_PATH="$DIR" "$FX" --headless --no-remote --profile /tmp/vp2 --screenshot /tmp/s2.png about:blank >/dev/null 2>&1
+          [ -f /tmp/s2.png ] && echo SELFCHECK_SCREENSHOT_OK || echo SELFCHECK_SCREENSHOT_FAIL
+
+      - name: 上传资产
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          cp /tmp/out.tar.xz "/tmp/${{ inputs.asset_name }}"
+          gh release upload "${{ inputs.release_tag }}" "/tmp/${{ inputs.asset_name }}" -R "${{ github.repository }}" --clobber
+          echo UPLOADED
