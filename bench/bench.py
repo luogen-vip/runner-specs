@@ -54,6 +54,8 @@ FEATURES = [
     "!!document.createElement('canvas').getContext",
     "!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)",
     "!!navigator.geolocation",
+    "!!window.__gypShim",
+    "!!(navigator.userAgentData&&navigator.userAgentData.brands&&navigator.userAgentData.brands.length)",
 ]
 
 BENCH = r"""
