@@ -81,6 +81,11 @@ jobs:
           cd "$HOME"/firefox-*
           cp "$GITHUB_WORKSPACE/.github/gypsophila/gypsophila.html" browser/base/content/gypsophila.html
           python3 "$GITHUB_WORKSPACE/.github/gypsophila/patch.py"
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_chrome_patch.py"
+          echo "--- window.chrome 校验 ---"
+          grep -n "attribute any chrome" dom/webidl/Window.webidl
+          grep -n "GetChrome" dom/base/nsGlobalWindowInner.h | head -2
+          grep -c "GetChrome" dom/base/nsGlobalWindowInner.cpp
           echo "--- 校验 ---"
           grep -n "gypsophila" browser/components/about/AboutRedirector.cpp | head -3
           grep -n "gypsophila" browser/base/jar.mn | head -3
