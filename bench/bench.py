@@ -1,4 +1,4 @@
-import json, os, time, urllib.parse
+import functools, http.server, json, os, tempfile, threading, time
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options as FxO
 from selenium.webdriver.firefox.service import Service as FxS
@@ -93,8 +93,16 @@ SITES = [
 
 
 def page_url():
+    """用 127.0.0.1 提供页面：localhost 属安全上下文，AI 特性才不会被一律禁用。"""
     html = PAGE_TPL.replace("__FEATURES__", json.dumps(FEATURES)).replace("__BENCH__", json.dumps(BENCH))
-    return "data:text/html;charset=utf-8," + urllib.parse.quote(html)
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, "index.html"), "w") as f:
+        f.write(html)
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=d)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    PORT = srv.server_address[1]
+    return "http://127.0.0.1:%d/index.html" % PORT
 
 
 def run_site(d, url, timeout=30):
