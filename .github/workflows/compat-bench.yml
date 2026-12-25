@@ -32,7 +32,9 @@ jobs:
           mkdir -p eng && cd eng
           if [ -n "${{ inputs.run_id }}" ]; then
             gh run download "${{ inputs.run_id }}" -R "${{ github.repository }}" -n gypsophila-engine
-            for f in *.tar.xz; do [ -f "$f" ] && tar -xf "$f"; done
+            T=$(find . -name "*.tar.xz" | head -1)
+            echo "TAR=$T"
+            [ -n "$T" ] && tar -xf "$T"
           else
             gh release download gypsophila-v0.1-20261224-1123 -R "${{ inputs.engine_repo }}" -p "${{ inputs.engine_asset }}"
             tar -xf *.tar.xz
