@@ -11,7 +11,10 @@ on:
         default: "300"
       jobs:
         description: parallel jobs
-        default: "3"
+        default: "2"
+      lto:
+        description: "1 = ThinLTO 优化链接"
+        default: "1"
       release:
         description: "1 = 上传到 Release"
         default: "0"
@@ -87,12 +90,18 @@ jobs:
         run: |
           set +e
           cd "$HOME"/firefox-*
+          if [ "${{ github.event.inputs.lto }}" = "0" ]; then
+            LOPT="ac_add_options --disable-lto"
+          else
+            LOPT="ac_add_options --enable-lto=thin"
+          fi
+          echo "LTO_OPT=$LOPT"
           cat > mozconfig <<EOF
           ac_add_options --enable-application=browser
           ac_add_options --with-branding=browser/branding/unofficial
           ac_add_options --disable-tests
           ac_add_options --disable-debug
-          ac_add_options --disable-lto
+          $LOPT
           ac_add_options --enable-optimize
           ac_add_options --enable-release
           ac_add_options --disable-crashreporter
@@ -147,12 +156,14 @@ jobs:
           rm -rf /tmp/shim && mkdir -p /tmp/shim
           cat > /tmp/shim/manifest.json <<'JSON'
           {
-            "manifest_version": 3,
+            "manifest_version": 2,
             "name": "Gypsophila 兼容垫片",
-            "version": "1.0.0",
-            "browser_specific_settings": { "gecko": { "id": "shim@gypsophila.engine", "strict_min_version": "115.0" } },
+            "version": "1.1.0",
+            "browser_specific_settings": {
+              "gecko": { "id": "shim@gypsophila.engine", "strict_min_version": "115.0" }
+            },
+            "permissions": ["<all_urls>"],
             "content_scripts": [{
-              "world": "MAIN",
               "matches": ["<all_urls>"],
               "match_about_blank": true,
               "all_frames": true,
@@ -161,25 +172,123 @@ jobs:
             }]
           }
           JSON
-          cat > /tmp/shim/shim.js <<'JS'
+          cat > shim.js <<'JS'
           (function () {
+            var w;
+            try { w = window.wrappedJSObject; } catch (e) { return; }
+            if (!w) { return; }
+            try { w.__gypShim = 1; } catch (e) {}
+
+            function mk(o) {
+              try { return cloneInto(o, w, { cloneFunctions: true, wrapReflectors: false }); }
+              catch (e) { return null; }
+            }
+
             try {
-              var w = window.wrappedJSObject;
-              if (w) { try { w.__gypShim = 1; } catch (e) {} }
-              if (w && !w.chrome) {
-                w.chrome = {
-                  app: { isInstalled: false, InstallState: {}, RunningState: {} },
-                  runtime: {},
-                  loadTimes: {},
-                  csi: {},
-                  webstore: {}
+              if (!w.chrome) {
+                var shim = {
+                  app: {
+                    isInstalled: false,
+                    InstallState: { DISABLED: "disabled", INSTALLED: "installed", NOT_INSTALLED: "not_installed" },
+                    RunningState: { CANNOT_RUN: "cannot_run", READY_TO_RUN: "ready_to_run", RUNNING: "running" },
+                    getDetails: function () { return null; },
+                    getIsInstalled: function () { return false; },
+                    runningState: function () { return "cannot_run"; }
+                  },
+                  runtime: {
+                    id: undefined,
+                    getManifest: function () { return null; },
+                    getURL: function (p) { return String(p); },
+                    sendMessage: function () {},
+                    connect: function () {
+                      return {
+                        onDisconnect: { addListener: function () {}, removeListener: function () {} },
+                        onMessage: { addListener: function () {}, removeListener: function () {} },
+                        postMessage: function () {},
+                        disconnect: function () {}
+                      };
+                    },
+                    OnInstalledReason: { CHROME_UPDATE: "chrome_update", INSTALL: "install", SHARED_MODULE_UPDATE: "shared_module_update", UPDATE: "update" },
+                    OnRestartRequiredReason: { APP_UPDATE: "app_update", OS_UPDATE: "os_update", PERIODIC: "periodic" },
+                    PlatformArch: { ARM: "arm", ARM64: "arm64", MIPS: "mips", MIPS64: "mips64", X86_32: "x86-32", X86_64: "x86-64" },
+                    PlatformOs: { ANDROID: "android", CROS: "cros", LINUX: "linux", MAC: "mac", OPENBSD: "openbsd", WIN: "win" },
+                    RequestUpdateCheckStatus: { NO_UPDATE: "no_update", THROTTLED: "throttled", UPDATE_AVAILABLE: "update_available" }
+                  },
+                  loadTimes: function () {
+                    var t = (performance.timeOrigin || Date.now()) / 1000;
+                    return {
+                      requestTime: t, startLoadTime: t, commitLoadTime: t,
+                      finishDocumentLoadTime: 0, finishLoadTime: 0,
+                      firstPaintTime: 0, firstPaintAfterLoadTime: 0,
+                      navigationType: "Other", wasFetchedViaSpdy: true, wasNpnNegotiated: true,
+                      npnNegotiatedProtocol: "h2", wasAlternateProtocolAvailable: false, connectionInfo: "h2"
+                    };
+                  },
+                  csi: function () {
+                    return { startE: Date.now(), onloadT: Date.now(), pageT: performance.now(), tran: 15 };
+                  },
+                  webstore: undefined
                 };
+                var c = mk(shim);
+                if (c) {
+                  try {
+                    w.chrome = c;
+                  } catch (e1) {
+                    try { Object.defineProperty(w, "chrome", { value: c, configurable: true, writable: true }); } catch (e2) {}
+                  }
+                }
               }
             } catch (e) {}
+
             try {
-              var n = window.wrappedJSObject.navigator;
-              if (n && !n.userAgentData) {
-                n.userAgentData = { brands: [], mobile: false, platform: "Windows" };
+              var nav = w.navigator;
+              if (nav && !nav.userAgentData) {
+                var ua = {
+                  brands: [
+                    { brand: "Gypsophila", version: "162" },
+                    { brand: "Chromium", version: "162" },
+                    { brand: "Not)A;Brand", version: "99" }
+                  ],
+                  mobile: false,
+                  platform: "Linux",
+                  getHighEntropyValues: function (hints) {
+                    return Promise.resolve({
+                      architecture: "x86",
+                      bitness: "64",
+                      brands: [
+                        { brand: "Gypsophila", version: "162" },
+                        { brand: "Chromium", version: "162" },
+                        { brand: "Not)A;Brand", version: "99" }
+                      ],
+                      fullVersionList: [
+                        { brand: "Gypsophila", version: "162.0.2" },
+                        { brand: "Chromium", version: "162.0.2" },
+                        { brand: "Not)A;Brand", version: "99.0.0.0" }
+                      ],
+                      mobile: false,
+                      model: "",
+                      platform: "Linux",
+                      platformVersion: "6.8.0",
+                      uaFullVersion: "162.0.2",
+                      wow64: false
+                    });
+                  },
+                  toJSON: function () {
+                    return {
+                      brands: [
+                        { brand: "Gypsophila", version: "162" },
+                        { brand: "Chromium", version: "162" },
+                        { brand: "Not)A;Brand", version: "99" }
+                      ],
+                      mobile: false,
+                      platform: "Linux"
+                    };
+                  }
+                };
+                var d = mk(ua);
+                if (d) {
+                  try { Object.defineProperty(nav, "userAgentData", { value: d, configurable: true }); } catch (e3) {}
+                }
               }
             } catch (e) {}
           })();
@@ -199,6 +308,7 @@ jobs:
             "extensions.installDistroAddons=true" \
             "dom.webgpu.enabled=true" \
             "dom.payments.request.enabled=true" \
+            "dom.payments.request.supportedRegions=US,CA,GB,AU,CN,DE,FR,JP,KR,SG" \
             "dom.ipc.processCount=8"; do
             k="${kv%%=*}"; v="${kv#*=}"
             printf 'pref("%s", %s);\n' "$k" "$v" >> "$F"
