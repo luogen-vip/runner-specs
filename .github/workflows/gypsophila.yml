@@ -93,7 +93,8 @@ jobs:
           ac_add_options --disable-tests
           ac_add_options --disable-debug
           ac_add_options --disable-lto
-          ac_add_options --disable-optimize
+          ac_add_options --enable-optimize
+          ac_add_options --enable-release
           ac_add_options --disable-crashreporter
           ac_add_options --disable-updater
           ac_add_options --disable-geckodriver
@@ -151,6 +152,7 @@ jobs:
             "version": "1.0.0",
             "browser_specific_settings": { "gecko": { "id": "shim@gypsophila.engine", "strict_min_version": "115.0" } },
             "content_scripts": [{
+              "world": "MAIN",
               "matches": ["<all_urls>"],
               "match_about_blank": true,
               "all_frames": true,
@@ -184,6 +186,18 @@ jobs:
           mkdir -p "$D"
           (cd /tmp/shim && zip -q -r "$OLDPWD/$D/shim@gypsophila.engine.xpi" manifest.json shim.js)
           ls -lh "$D"
+          echo "=== 写入兼容 prefs ==="
+          P=obj-firefox/dist/bin/defaults/pref
+          mkdir -p "$P"
+          cat > "$P/gypsophila-compat.js" <<'JS'
+          pref("xpinstall.signatures.required", false);
+          pref("extensions.autoDisableScopes", 0);
+          pref("extensions.enabledScopes", 15);
+          pref("extensions.installDistroAddons", true);
+          js
+          sed -i 's/^ *//' "$P/gypsophila-compat.js"
+          sed -i 's/^js$/}/' "$P/gypsophila-compat.js"
+          cat "$P/gypsophila-compat.js"
 
       - name: rebrand-manifest
         run: |
