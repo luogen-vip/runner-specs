@@ -42,11 +42,15 @@ bool GypDefBool(JSContext* aCx, JS::Handle<JSObject*> aObj, const char* aName,
 
 bool GypDefFn(JSContext* aCx, JS::Handle<JSObject*> aObj, const char* aName,
               JSNative aFn, unsigned aNargs) {
-  JS::Rooted<JSFunction*> fn(aCx, JS_NewFunction(aCx, aFn, aNargs, 0, aName));
-  if (!fn) {
+  auto* raw = JS_NewFunction(aCx, aFn, aNargs, 0, aName);
+  if (!raw) {
     return false;
   }
-  JS::Rooted<JS::Value> v(aCx, JS::ObjectValue(*fn));
+  JS::Rooted<JSObject*> fnObj(aCx, reinterpret_cast<JSObject*>(raw));
+  if (!fnObj) {
+    return false;
+  }
+  JS::Rooted<JS::Value> v(aCx, JS::ObjectValue(*fnObj));
   return JS_DefineProperty(aCx, aObj, aName, v, JSPROP_ENUMERATE);
 }
 
@@ -122,7 +126,7 @@ bool GypLoadTimes(JSContext* aCx, unsigned aArgc, JS::Value* aVp) {
   if (!o) {
     return false;
   }
-  double now = mozilla::TimeStamp::Now().ToMilliseconds();
+  double now = static_cast<double>(JS_Now()) / 1000.0;
   bool ok = true;
   ok = GypDefNum(aCx, o, "requestTime", now) && ok;
   ok = GypDefNum(aCx, o, "startLoadTime", now) && ok;
@@ -150,7 +154,7 @@ bool GypCsi(JSContext* aCx, unsigned aArgc, JS::Value* aVp) {
   if (!o) {
     return false;
   }
-  double now = mozilla::TimeStamp::Now().ToMilliseconds();
+  double now = static_cast<double>(JS_Now()) / 1000.0;
   bool ok = true;
   ok = GypDefNum(aCx, o, "startE", now) && ok;
   ok = GypDefNum(aCx, o, "onloadT", now) && ok;
