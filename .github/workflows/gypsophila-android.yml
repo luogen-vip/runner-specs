@@ -183,6 +183,14 @@ jobs:
           cd "$HOME"/firefox-*
           python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_chrome_patch.py" | tee /tmp/gp.log
           grep -q GYP_PATCH_OK /tmp/gp.log || { echo "GYP_PATCH_STEP_FAILED"; exit 1; }
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_features_patch.py" | tee /tmp/gf.log
+          grep -q GYP_FEATURES_RESULT\ OK /tmp/gf.log || { echo "GYP_FEATURES_STEP_FAILED"; exit 1; }
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_uach_patch.py" | tee /tmp/gu.log
+          grep -q GYP_UACH_RESULT\ OK /tmp/gu.log || { echo "GYP_UACH_STEP_FAILED"; exit 1; }
+          echo "--- 安卓侧补丁校验 ---"
+          grep -n "attribute any userAgentData" dom/webidl/Navigator.webidl
+          grep -c "GypUAGetHighEntropyValues" dom/base/Navigator.cpp
+          grep -n "dom_payments_request_enabled" dom/payments/PaymentRequest.cpp
 
       - name: patch-cmdline-tools-version
         run: |
