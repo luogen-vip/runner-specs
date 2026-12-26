@@ -323,7 +323,10 @@ jobs:
             "network.predictor.enabled=true" \
             "browser.cache.memory.capacity=262144"; do
             k="${kv%%=*}"; v="${kv#*=}"
-            printf 'pref("%s", %s);\n' "$k" "$v" >> "$F"
+            case "$v" in
+              true|false|[0-9]*) printf 'pref("%s", %s);\n' "$k" "$v" >> "$F" ;;
+              *) printf 'pref("%s", "%s");\n' "$k" "$v" >> "$F" ;;
+            esac
           done
           echo "--- prefs 文件内容 ---"
           cat "$F"
