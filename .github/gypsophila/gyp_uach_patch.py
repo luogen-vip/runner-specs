@@ -34,6 +34,7 @@ H_INCLUDE_NEW = '#include "nsString.h"\n\n#include "js/RootingAPI.h"  // Gypsoph
 
 CPP_INCLUDES = """// Gypsophila UA-CH: 本文件原本完全不涉及 JSAPI，以下为原生实现所需头文件
 #include "js/Array.h"              // JS::NewArrayObject
+#include "js/CallArgs.h"          // JS::CallArgsFromVp
 #include "js/PropertyAndElement.h"  // JS_DefineProperty / JS_DefineElement
 #include "js/Value.h"
 #include "jsapi.h"
@@ -135,11 +136,11 @@ bool GypUABuildBrands(JSContext* aCx, JS::MutableHandle<JSObject*> aRet) {
 
 // navigator.userAgentData.getHighEntropyValues() -> Promise
 bool GypUAGetHighEntropyValues(JSContext* aCx, unsigned aArgc, JS::Value* aVp) {
-  (void)aArgc;
-  nsIGlobalObject* global = mozilla::xpc::CurrentNativeGlobal(aCx);
+  JS::CallArgs args = JS::CallArgsFromVp(aArgc, aVp);
+  nsIGlobalObject* global = xpc::CurrentNativeGlobal(aCx);
   JS::Rooted<JSObject*> res(aCx, JS_NewPlainObject(aCx));
   if (!global || !res) {
-    aVp[0].setUndefined();
+    args.rval().setUndefined();
     return true;
   }
   nsAutoCString version;
@@ -162,7 +163,7 @@ bool GypUAGetHighEntropyValues(JSContext* aCx, unsigned aArgc, JS::Value* aVp) {
          GypUADefBool(aCx, res, "wow64", false);
   }
   if (!ok) {
-    aVp[0].setUndefined();
+    args.rval().setUndefined();
     return true;
   }
   ErrorResult err;
@@ -170,15 +171,15 @@ bool GypUAGetHighEntropyValues(JSContext* aCx, unsigned aArgc, JS::Value* aVp) {
   RefPtr<Promise> promise = Promise::Resolve(global, aCx, rv, err);
   if (err.Failed() || !promise) {
     err.SuppressException();
-    aVp[0].setUndefined();
+    args.rval().setUndefined();
     return true;
   }
   JS::Rooted<JS::Value> pv(aCx);
   if (!ToJSValue(aCx, *promise, &pv)) {
-    aVp[0].setUndefined();
+    args.rval().setUndefined();
     return true;
   }
-  aVp[0].set(pv);
+  args.rval().set(pv);
   return true;
 }
 
