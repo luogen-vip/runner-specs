@@ -54,7 +54,8 @@ FEATURES = [
     "!!document.createElement('canvas').getContext",
     "!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)",
     "!!navigator.geolocation",
-    "!!window.__gypShim",
+    "Array.isArray(navigator.userAgentData.brands)&&navigator.userAgentData.brands.length>=2",
+    "typeof navigator.userAgentData.getHighEntropyValues==='function'",
     "!!(navigator.userAgentData&&navigator.userAgentData.brands&&navigator.userAgentData.brands.length)",
 ]
 
@@ -80,6 +81,24 @@ var FEATURES = __FEATURES__;
 var BENCH = __BENCH__;
 window.__feat = FEATURES.map(function(e){try{return [e, !!eval(e)]}catch(err){return [e,false]}});
 window.__bench = function(){ return eval(BENCH); };
+window.__deep = {ua: null, hev: null};
+(function(){
+  try{
+    var u = navigator.userAgentData;
+    window.__deep.ua = {
+      isArray: Array.isArray(u && u.brands),
+      brands: (u && u.brands) ? u.brands.map(function(b){ return b.brand + ':' + b.version; }) : null,
+      mobile: u ? u.mobile : null,
+      platform: u ? u.platform : null,
+      hasFn: typeof (u && u.getHighEntropyValues) === 'function'
+    };
+    if (u && typeof u.getHighEntropyValues === 'function') {
+      u.getHighEntropyValues(['platform','architecture','uaFullVersion']).then(function(v){
+        window.__deep.hev = {ok:true, platform:v.platform, arch:v.architecture, full:v.uaFullVersion, thenable:!!(v && typeof v.then === 'function')};
+      }, function(e){ window.__deep.hev = {ok:false, err:String(e)}; });
+    }
+  }catch(e){ window.__deep.ua = {err:String(e)}; }
+})();
 </script>"""
 
 SITES = [
@@ -134,6 +153,8 @@ def suite(name, driver):
         res["features_total"] = len(feats)
         res["missing"] = [k for k, v in feats if not v]
         res["bench"] = {k: round(v, 1) for k, v in json.loads(driver.execute_script("return window.__bench()")).items()}
+        time.sleep(0.6)
+        res["ua_deep"] = driver.execute_script("return window.__deep")
     except Exception as e:
         res["page_error"] = str(e).split("\n")[0][:160]
     sites = {}
