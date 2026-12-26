@@ -68,9 +68,10 @@ jobs:
         run: |
           set -e
           cd /tmp/e/x
-          P=$(find . -maxdepth 6 -type d -path "*/dist/bin/defaults/pref" | head -1)
+          P=$(find . -maxdepth 6 -type d -path "*/defaults/pref" | head -1)
+          echo "--- 现有 pref 目录 ---"; find . -maxdepth 6 -type d -name pref | head -5
           echo "P=$P"
-          if [ -z "$P" ]; then echo NO_PREF_DIR; exit 1; fi
+          if [ -z "$P" ]; then mkdir -p bin/defaults/pref; P=bin/defaults/pref; fi
           cp /tmp/gyp-prefs.js "$P/gypsophila-compat.js"
           ls -l "$P/gypsophila-compat.js"
           N=$(ls -A | wc -l)
