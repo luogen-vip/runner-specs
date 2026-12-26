@@ -164,6 +164,9 @@ jobs:
           grep -n -i -m 20 "error:" build.log | head -20
           tail -20 build.log
           du -sh obj-firefox
+          if [ "$(cat build.exit 2>/dev/null)" != "0" ]; then
+            echo "BUILD_FAILED_GATE"; exit 1
+          fi
 
       - name: build-chrome-shim
         run: |
