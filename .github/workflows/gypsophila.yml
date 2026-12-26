@@ -81,7 +81,8 @@ jobs:
           cd "$HOME"/firefox-*
           cp "$GITHUB_WORKSPACE/.github/gypsophila/gypsophila.html" browser/base/content/gypsophila.html
           python3 "$GITHUB_WORKSPACE/.github/gypsophila/patch.py"
-          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_chrome_patch.py"
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_chrome_patch.py" | tee /tmp/gp.log
+          grep -q GYP_PATCH_OK /tmp/gp.log || { echo "GYP_PATCH_STEP_FAILED"; exit 1; }
           echo "--- window.chrome 校验 ---"
           grep -n "attribute any chrome" dom/webidl/Window.webidl
           grep -n "GetChrome" dom/base/nsGlobalWindowInner.h | head -2
