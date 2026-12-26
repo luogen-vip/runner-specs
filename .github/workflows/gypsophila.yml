@@ -92,6 +92,12 @@ jobs:
           echo "--- PaymentRequest 门控校验 ---"
           grep -n "dom_payments_request_enabled" dom/payments/PaymentRequest.cpp
           grep -c "NIGHTLY_BUILD" dom/payments/PaymentRequest.cpp || true
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_uach_patch.py" | tee /tmp/gu.log
+          grep -q GYP_UACH_RESULT\ OK /tmp/gu.log || { echo "GYP_UACH_STEP_FAILED"; cat /tmp/gu.log; exit 1; }
+          echo "--- UA-CH 校验 ---"
+          grep -n "attribute any userAgentData" dom/webidl/Navigator.webidl
+          grep -n "GetUserAgentData" dom/base/Navigator.h | head -2
+          grep -c "GypUAGetHighEntropyValues" dom/base/Navigator.cpp
           echo "--- 校验 ---"
           grep -n "gypsophila" browser/components/about/AboutRedirector.cpp | head -3
           grep -n "gypsophila" browser/base/jar.mn | head -3
