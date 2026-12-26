@@ -176,6 +176,12 @@ jobs:
           sed -i '/^def main(/a\    return 0' $P
           grep -n -A2 'def main' $P | head -4
 
+      - name: apply gypsophila chrome patch
+        run: |
+          cd "$HOME"/firefox-*
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_chrome_patch.py" | tee /tmp/gp.log
+          grep -q GYP_PATCH_OK /tmp/gp.log || { echo "GYP_PATCH_STEP_FAILED"; exit 1; }
+
       - name: patch-cmdline-tools-version
         run: |
           set +e
