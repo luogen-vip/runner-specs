@@ -134,7 +134,7 @@ jobs:
       - name: add-swap
         run: |
           set +e
-          sudo fallocate -l 8G /swap2 && sudo chmod 600 /swap2 && sudo mkswap /swap2 >/dev/null && sudo swapon /swap2
+          sudo fallocate -l 16G /swap2 && sudo chmod 600 /swap2 && sudo mkswap /swap2 >/dev/null && sudo swapon /swap2
           free -m | head -3
 
       - name: fetch-source
