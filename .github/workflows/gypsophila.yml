@@ -314,7 +314,13 @@ jobs:
             "dom.webgpu.enabled=true" \
             "dom.payments.request.enabled=true" \
             "dom.payments.request.supportedRegions=US,CA,GB,AU,CN,DE,FR,JP,KR,SG" \
-            "dom.ipc.processCount=8"; do
+            "dom.ipc.processCount=8" \
+            "network.http.http3.enable=true" \
+            "network.http.rcwn.enabled=true" \
+            "network.http.max-persistent-connections-per-server=10" \
+            "network.http.speculative-parallel-limit=10" \
+            "network.predictor.enabled=true" \
+            "browser.cache.memory.capacity=262144"; do
             k="${kv%%=*}"; v="${kv#*=}"
             printf 'pref("%s", %s);\n' "$k" "$v" >> "$F"
           done
