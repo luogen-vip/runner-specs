@@ -27,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
+      - uses: actions/checkout@v4
+
       - name: env-info
         run: |
           echo "=== 系统 ==="; nproc; free -m | head -2; df -h / | tail -1
