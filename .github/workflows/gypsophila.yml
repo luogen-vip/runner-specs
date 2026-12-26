@@ -87,6 +87,11 @@ jobs:
           grep -n "attribute any chrome" dom/webidl/Window.webidl
           grep -n "GetChrome" dom/base/nsGlobalWindowInner.h | head -2
           grep -c "GetChrome" dom/base/nsGlobalWindowInner.cpp
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_features_patch.py" | tee /tmp/gf.log
+          grep -q GYP_FEATURES_RESULT\ OK /tmp/gf.log || { echo "GYP_FEATURES_STEP_FAILED"; cat /tmp/gf.log; exit 1; }
+          echo "--- PaymentRequest 门控校验 ---"
+          grep -n "dom_payments_request_enabled" dom/payments/PaymentRequest.cpp
+          grep -c "NIGHTLY_BUILD" dom/payments/PaymentRequest.cpp || true
           echo "--- 校验 ---"
           grep -n "gypsophila" browser/components/about/AboutRedirector.cpp | head -3
           grep -n "gypsophila" browser/base/jar.mn | head -3
