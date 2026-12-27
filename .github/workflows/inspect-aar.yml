@@ -26,20 +26,17 @@ jobs:
           mkdir -p x && tar -xf "$TAR" -C x
           echo "=== 包内文件（前 15 大） ==="
           find x -type f -printf "%s %p\n" | sort -rn | head -15
-          AAR=$(ls x/*/geckoview-release.aar 2>/dev/null || find x -name "geckoview-release.aar" | head -1)
+          AAR=$(ls *.aar 2>/dev/null | head -1)
           echo "AAR=$AAR"
           echo "=== AAR 内 arm64 原生库 ==="
-          unzip -l "$AAR" | grep -E "\.so$" | sort -k1 -rn | head -15
-          echo "=== AAR 内 .so 总计 ==="
-          unzip -l "$AAR" | grep -cE "\.so$" || true
-          echo "=== 引擎版本字符串 ==="
-          unzip -p "$AAR" jni/arm64-v8a/libxul.so 2>/dev/null | strings | grep -m5 -E "Gecko|162\.0" || echo "no libxul in jni"
-          echo "=== 补丁是否编进原生库 ==="
+          if [ -n "$AAR" ]; then unzip -l "$AAR" | grep -E "\.so$" | sort -k1 -rn | head -10; fi
+          echo "=== 取 libxul.so ==="
           SO=$(mktemp)
-          unzip -p "$AAR" jni/arm64-v8a/libxul.so > "$SO" 2>/dev/null || true
-          ls -lh "$SO"
+          if [ -n "$AAR" ]; then unzip -p "$AAR" jni/arm64-v8a/libxul.so > "$SO" 2>/dev/null || true; fi
+          if [ ! -s "$SO" ]; then cp x/bin/libxul.so "$SO" 2>/dev/null || true; fi
+          ls -l "$SO"
           for k in getHighEntropyValues userAgentData Gypsophila dom.payments.request.enabled; do
-            C=$(strings "$SO" | grep -c "$k")
+            C=$(strings -a "$SO" | grep -c "$k")
             echo "  $k -> $C"
           done
-          if [ "$(strings "$SO" | grep -c getHighEntropyValues)" -gt 0 ]; then echo "UA_CH_IN_BINARY=OK"; else echo "UA_CH_IN_BINARY=FAIL"; exit 1; fi
+          if [ "$(strings -a "$SO" | grep -c getHighEntropyValues)" -gt 0 ]; then echo "UA_CH_IN_BINARY=OK"; else echo "UA_CH_IN_BINARY=FAIL"; exit 1; fi
