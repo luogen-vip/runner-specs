@@ -1,0 +1,7 @@
+{
+ "javascript.options.baselinejit.warmup_threshold": 1000,
+ "javascript.options.ion.warmup_threshold": 2000,
+ "javascript.options.ion.offthread_compilation": true,
+ "javascript.options.wasm_optimizingjit": true,
+ "javascript.options.mem.max": -1
+}
