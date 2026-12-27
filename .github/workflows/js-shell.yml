@@ -42,24 +42,37 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential clang lld llvm m4 autoconf2.13 python3-dev zip unzip xz-utils zlib1g-dev libffi-dev pkg-config >/dev/null 2>&1 && echo DEPS_OK || echo DEPS_PARTIAL
           autoconf2.13 --version 2>/dev/null | head -1 || echo NO_AUTOCONF213
 
+      - name: install-cbindgen
+        run: |
+          set +e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cbindgen >/dev/null; then cargo install --locked cbindgen 2>&1 | tail -3; fi
+          cbindgen --version; echo "CBINDGEN=$HOME/.cargo/bin/cbindgen" >> "$GITHUB_ENV"
+          exit 0
+
       - name: build-shell
         run: |
           set +e
           cd "$HOME"/firefox-*
           export PATH="$HOME/.cargo/bin:$PATH"
+          export CBINDGEN="$HOME/.cargo/bin/cbindgen"
           cd js/src
           [ -x ./configure ] || (autoconf2.13 2>/dev/null || autoconf 2>/dev/null)
           mkdir -p _b && cd _b
           S=$(date +%s)
           ../configure --enable-optimize --disable-debug --disable-tests --enable-linker=lld \
               --without-intl-api --disable-jemalloc > cfg.log 2>&1
-          echo "CFG_RC=$? S=$(( $(date +%s) - S ))s"
+          CFRC=$?
+          echo "CFG_RC=$CFRC S=$(( $(date +%s) - S ))s"
           tail -15 cfg.log
+          if [ $CFRC -ne 0 ]; then echo "CONFIGURE_FAILED_GATE"; exit 1; fi
           S=$(date +%s)
           timeout 70m make -j4 > build.log 2>&1
-          echo "BUILD_RC=$? S=$(( $(date +%s) - S ))s"
+          BRC=$?
+          echo "BUILD_RC=$BRC S=$(( $(date +%s) - S ))s"
           grep -m15 -i "error:" build.log
           tail -8 build.log
+          if [ $BRC -ne 0 ]; then echo "BUILD_FAILED_GATE"; exit 1; fi
           ls -lh js 2>/dev/null || find . -maxdepth 2 -name js -type f -ls | head -3
           echo "=== 符号 ==="; file js 2>/dev/null | cut -c1-120
           echo "JSBIN=$PWD/js" >> "$GITHUB_ENV"
