@@ -1,0 +1,14 @@
+{
+ "network.http.max-connections": 1800,
+ "network.http.max-connections-per-server": 32,
+ "network.http.max-persistent-connections-per-server": 16,
+ "network.http.speculative-parallel-limit": 20,
+ "network.trr.mode": 5,
+ "network.dns.disablePrefetch": false,
+ "network.prefetch-next": true,
+ "network.predictor.enabled": true,
+ "network.predictor.enable-prefetch": true,
+ "network.http.http3.enable": true,
+ "network.http.early-data": true,
+ "dom.ipc.processCount": 8
+}
