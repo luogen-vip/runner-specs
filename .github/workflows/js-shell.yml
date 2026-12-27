@@ -60,7 +60,7 @@ jobs:
           [ -x ./configure ] || (autoconf2.13 2>/dev/null || autoconf 2>/dev/null)
           mkdir -p _b && cd _b
           S=$(date +%s)
-          ../configure --enable-optimize --disable-debug --disable-tests --enable-linker=lld \
+          ../configure --enable-optimize --disable-debug --disable-tests \
               --without-intl-api --disable-jemalloc > cfg.log 2>&1
           CFRC=$?
           echo "CFG_RC=$CFRC S=$(( $(date +%s) - S ))s"
