@@ -188,12 +188,12 @@ def pref_variants():
     return out
 
 
-def make_fx(prefs=None):
+def make_fx(prefs=None, binary=None):
     fx = FxO()
     fx.add_argument("-headless")
     fx.add_argument("--width=1280")
     fx.add_argument("--height=900")
-    fx.binary_location = os.environ["FX"]
+    fx.binary_location = binary or os.environ["FX"]
     if prefs:
         for k, v in prefs.items():
             fx.set_preference(k, v)
@@ -209,7 +209,18 @@ def main():
         d1.quit()
     except Exception as e:
         results.append({"name": "GYPSOPHILA_Gecko162", "fatal": str(e)[:220]})
-    for name, prefs in pref_variants():
+    if os.environ.get("FX2"):
+        # 两个引擎的 libxul.so 同名，必须把库搜索路径切到第二个引擎自己的目录
+        os.environ["LD_LIBRARY_PATH"] = os.path.dirname(os.path.abspath(os.environ["FX2"]))
+        try:
+            d2 = webdriver.Firefox(options=make_fx(binary=os.environ["FX2"]), service=FxS("/usr/local/bin/geckodriver"))
+            results.append(suite("GYPSOPHILA_PGO", d2))
+            d2.quit()
+            os.environ["LD_LIBRARY_PATH"] = os.path.dirname(os.path.abspath(os.environ["FX"]))
+        except Exception as e:
+            results.append({"name": "GYPSOPHILA_PGO", "fatal": str(e)[:220]})
+    variants = [] if os.environ.get("NO_VARIANTS") == "1" else pref_variants()
+    for name, prefs in variants:
         label = "GEO__" + name
         try:
             d = webdriver.Firefox(options=make_fx(prefs), service=FxS("/usr/local/bin/geckodriver"))
