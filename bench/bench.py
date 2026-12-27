@@ -159,9 +159,13 @@ def suite(name, driver):
         res["page_error"] = str(e).split("\n")[0][:160]
     sites = {}
     for u in SITES:
+        # 第一次导航含冷启动（DNS/连接池/JIT/磁盘缓存全空），单列为 cold_ms，
+        # 不计入热态中位数，否则一次 5-8 秒的冷启动会污染整站结论。
+        cold = run_site(driver, u)
         reps = [run_site(driver, u) for _ in range(3)]
         best = sorted(reps, key=lambda r: r.get("load_ms", 1 << 30))
         med = best[1]
+        med["cold_ms"] = cold.get("load_ms")
         med["reps"] = [r.get("load_ms") for r in reps]
         med["errors"] = [r["error"] for r in reps if "error" in r][:1]
         sites[u] = med
