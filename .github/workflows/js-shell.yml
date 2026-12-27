@@ -1,0 +1,150 @@
+name: js-shell
+
+# 编 SpiderMonkey 独立 shell + 跑 JSON/字符串压测 + perf 采样。
+# 用途：源码级优化的快速迭代台（改一处、重编几分钟、当场看数字）。
+on:
+  workflow_dispatch:
+    inputs:
+      ffver:
+        description: Firefox source version
+        default: "162.0.2"
+      perfprof:
+        description: "1 = 同时做 perf 采样"
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: env
+        run: |
+          set +e
+          nproc; free -m | head -2; clang --version | head -1
+          which autoconf2.13 autoconf m4
+
+      - name: fetch-source
+        run: |
+          set -e
+          curl -fL --retry 3 -o /tmp/fx.tar.xz "https://archive.mozilla.org/pub/firefox/releases/${{ inputs.ffver }}/source/firefox-${{ inputs.ffver }}.source.tar.xz"
+          tar -xf /tmp/fx.tar.xz -C "$HOME"; rm -f /tmp/fx.tar.xz
+          ls -d "$HOME"/firefox-*
+
+      - name: deps
+        run: |
+          set +e
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential clang lld llvm m4 autoconf2.13 python3-dev zip unzip xz-utils zlib1g-dev libffi-dev pkg-config >/dev/null 2>&1 && echo DEPS_OK || echo DEPS_PARTIAL
+          autoconf2.13 --version 2>/dev/null | head -1 || echo NO_AUTOCONF213
+
+      - name: build-shell
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cd js/src
+          [ -x ./configure ] || (autoconf2.13 2>/dev/null || autoconf 2>/dev/null)
+          mkdir -p _b && cd _b
+          S=$(date +%s)
+          ../configure --enable-optimize --disable-debug --disable-tests --enable-linker=lld \
+              --without-intl-api --disable-jemalloc > cfg.log 2>&1
+          echo "CFG_RC=$? S=$(( $(date +%s) - S ))s"
+          tail -15 cfg.log
+          S=$(date +%s)
+          timeout 70m make -j4 > build.log 2>&1
+          echo "BUILD_RC=$? S=$(( $(date +%s) - S ))s"
+          grep -m15 -i "error:" build.log
+          tail -8 build.log
+          ls -lh js 2>/dev/null || find . -maxdepth 2 -name js -type f -ls | head -3
+          echo "=== 符号 ==="; file js 2>/dev/null | cut -c1-120
+          echo "JSBIN=$PWD/js" >> "$GITHUB_ENV"
+
+      - name: 压测（对比 V8）
+        run: |
+          set +e
+          cd "$HOME"
+          cat > t.js <<'JS'
+          // 与浏览器压测同口径：6 万对象 JSON.parse、字符串拼接、对象建属性
+          var items = [];
+          for (var i = 0; i < 60000; i++) {
+            items.push({id:i, name:"user_"+i, score:i*0.5, active:(i%3===0), tags:["a","b","c"]});
+          }
+          var txt = JSON.stringify(items);
+          print("JSON 文本长度 " + txt.length);
+
+          function timeit(name, fn, reps) {
+            var best = 1e9;
+            for (var r = 0; r < 5; r++) {
+              var t0 = performance.now();
+              fn();
+              var ms = performance.now() - t0;
+              if (ms < best) best = ms;
+            }
+            print(name + ": " + best.toFixed(1) + " ms");
+            return best;
+          }
+
+          var sink;
+          timeit("JSON.parse 6万对象", function(){ sink = JSON.parse(txt); }, 1);
+          timeit("JSON.stringify 6万对象", function(){ sink = JSON.stringify(items); }, 1);
+
+          var parts = [];
+          for (var i = 0; i < 60000; i++) parts.push("chunk"+i+"-value");
+          timeit("strcat 60万次(6万×10)", function(){
+            var s = "";
+            for (var k = 0; k < 10; k++) for (var i = 0; i < parts.length; i++) s += parts[i];
+            return s.length;
+          }, 1);
+          timeit("obj-prop 建1万对象×20属性", function(){
+            var out = [];
+            for (var i = 0; i < 10000; i++) {
+              var o = {};
+              for (var k = 0; k < 20; k++) o["k"+k] = k;
+              out.push(o);
+            }
+            return out.length;
+          }, 1);
+          print("OK");
+          JS
+          "$JSBIN" --no-ion t.js 2>&1 | tail -12
+          echo "--- 带 Ion ---"
+          "$JSBIN" t.js 2>&1 | tail -12
+
+      - name: perf（可选）
+        if: ${{ inputs.perfprof == '1' }}
+        run: |
+          set +e
+          sudo sysctl -w kernel.perf_event_paranoid=1 >/dev/null 2>&1
+          sudo apt-get install -y --no-install-recommends linux-tools-common linux-tools-generic >/dev/null 2>&1
+          PERF=$(command -v perf || ls /usr/lib/linux-tools-*/perf 2>/dev/null | head -1)
+          cd "$HOME"
+          cat > hot.js <<'JS'
+          var items = [];
+          for (var i = 0; i < 60000; i++) items.push({id:i, name:"user_"+i, score:i*0.5, active:(i%3===0), tags:["a","b","c"]});
+          var txt = JSON.stringify(items);
+          var parts = []; for (var i = 0; i < 60000; i++) parts.push("chunk"+i+"-value");
+          var t0 = Date.now();
+          while (Date.now() - t0 < 6000) {
+            var a = JSON.parse(txt);
+            var s = ""; for (var i = 0; i < parts.length; i++) s += parts[i];
+          }
+          print("done");
+          JS
+          "$PERF" record -F 999 --call-graph dwarf,2048 -o /tmp/jsperf.data -- "$JSBIN" hot.js > /tmp/hot.log 2>&1
+          echo "rc=$?"; tail -3 /tmp/hot.log
+          "$PERF" report -i /tmp/jsperf.data --stdio --no-children -g none --percent-limit 0.4 2>/tmp/report.err | head -40 | tee /tmp/self.txt
+          echo "=== report 错误(若有) ==="; head -5 /tmp/report.err
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: js-shell-and-profile
+          path: |
+            /tmp/self.txt
+            /tmp/report.err
+            /tmp/hot.log
+          if-no-files-found: warn
+          retention-days: 14
