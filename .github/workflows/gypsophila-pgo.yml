@@ -287,6 +287,34 @@ jobs:
           grep -m15 -i "error:" build.log
           [ "$(cat build.exit 2>/dev/null)" = "0" ] || { echo "BUILD2_FAILED_GATE"; exit 1; }
 
+      - name: inject-compat-prefs
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          P=obj-firefox/dist/bin/defaults/pref
+          mkdir -p "$P"; F="$P/gypsophila-compat.js"; : > "$F"
+          for kv in \
+            "dom.webgpu.enabled=true" \
+            "dom.payments.request.enabled=true" \
+            "dom.payments.request.supportedRegions=US,CA,GB,AU,CN,DE,FR,JP,KR,SG" \
+            "dom.ipc.processCount=8" \
+            "network.http.http3.enable=true" \
+            "network.http.rcwn.enabled=true" \
+            "network.http.max-persistent-connections-per-server=10" \
+            "network.http.speculative-parallel-limit=10" \
+            "network.predictor.enabled=true" \
+            "browser.cache.memory.capacity=262144"; do
+            k="${kv%%=*}"; v="${kv#*=}"
+            case "$v" in
+              true|false|[0-9]*) printf 'pref("%s", %s);\n' "$k" "$v" >> "$F" ;;
+              *) printf 'pref("%s", "%s");\n' "$k" "$v" >> "$F" ;;
+            esac
+          done
+          echo "--- prefs ---"; cat "$F"; echo "行数=$(wc -l < "$F")"
+          I=obj-firefox/dist/bin/application.ini
+          sed -i 's/^Name=.*/Name=Gypsophila/; s/^CodeName=.*/CodeName=Gypsophila 满天星引擎/; s/^Vendor=.*/Vendor=罗根/' $I
+          head -8 $I
+
       - name: package-and-release
         run: |
           set +e
@@ -302,6 +330,18 @@ jobs:
           cp /tmp/SHA "$GITHUB_WORKSPACE/SHA256SUMS-pgo.txt"
           echo "$TAG" > "$GITHUB_WORKSPACE/pgo-tag.txt"
           echo "PACKAGED tag=$TAG"
+
+      - name: publish-release
+        if: ${{ github.event.inputs.release == '1' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          cd "$GITHUB_WORKSPACE"
+          gh release create "$TAG" gypsophila-pgo.tar.xz SHA256SUMS-pgo.txt \
+            -t "满天星引擎 PGO $TAG" \
+            -n "PGO 优化构建（真实浏览轨迹重优化）。SHA256: $(cat SHA256SUMS-pgo.txt | cut -d' ' -f1)" || echo "RELEASE_FAIL"
+          gh release view "$TAG" --json tagName,assets -q '.tagName, (.assets[].name)' 2>/dev/null
 
       - uses: actions/upload-artifact@v4
         with:
