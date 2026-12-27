@@ -34,3 +34,12 @@ jobs:
           unzip -l "$AAR" | grep -cE "\.so$" || true
           echo "=== 引擎版本字符串 ==="
           unzip -p "$AAR" jni/arm64-v8a/libxul.so 2>/dev/null | strings | grep -m5 -E "Gecko|162\.0" || echo "no libxul in jni"
+          echo "=== 补丁是否编进原生库 ==="
+          SO=$(mktemp)
+          unzip -p "$AAR" jni/arm64-v8a/libxul.so > "$SO" 2>/dev/null || true
+          ls -lh "$SO"
+          for k in getHighEntropyValues userAgentData Gypsophila dom.payments.request.enabled; do
+            C=$(strings "$SO" | grep -c "$k")
+            echo "  $k -> $C"
+          done
+          if [ "$(strings "$SO" | grep -c getHighEntropyValues)" -gt 0 ]; then echo "UA_CH_IN_BINARY=OK"; else echo "UA_CH_IN_BINARY=FAIL"; exit 1; fi
