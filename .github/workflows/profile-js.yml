@@ -94,19 +94,34 @@ jobs:
           set +e
           cd /tmp/prof
           (python3 -m http.server 8799 >/dev/null 2>&1 &) ; sleep 2
-          rm -rf /tmp/pf && mkdir -p /tmp/pf
-          "$PERF" record -F 499 -g --call-graph fp -o /tmp/pf/perf.data \
-            timeout 25 "$FX" --headless --window-size=1280,900 --profile /tmp/pf/pprofile http://127.0.0.1:8799/index.html > /tmp/pf/run.log 2>&1
+          rm -rf /tmp/pf && mkdir -p /tmp/pf/pp
+          cat > /tmp/pf/pp/user.js <<'JS'
+          user_pref("browser.shell.checkDefaultBrowser", false);
+          user_pref("datareporting.policy.dataSubmissionEnabled", false);
+          user_pref("browser.startup.homepage_override.mstone", "ignore");
+          user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+          user_pref("network.dns.disablePrefetch", true);
+          JS
+          "$FX" --headless --window-size=1280,900 --profile /tmp/pf/pp \
+            http://127.0.0.1:8799/index.html > /tmp/pf/run.log 2>&1 &
+          FPID=$!
+          echo "firefox pid=$FPID"
+          sleep 6
+          pgrep -af "firefox|contentproc" | head -6
+          CPID=$(pgrep -f "contentproc" | head -1)
+          echo "content pid=$CPID"
+          if [ -z "$CPID" ]; then CPID=$FPID; fi
+          "$PERF" record -p "$CPID" -F 999 --call-graph dwarf,4096 -o /tmp/pf/perf.data -- sleep 14 2>&1 | tail -5
           echo "record rc=$?"
+          kill $FPID 2>/dev/null; pkill -f contentproc 2>/dev/null; sleep 1
           ls -lh /tmp/pf/perf.data
-          echo "=== 负载是否跑完（页面输出） ==="
-          "$FX" --version 2>&1 | head -1
+          echo "=== 页面输出 run.log 尾部 ==="; tail -8 /tmp/pf/run.log
 
       - name: perf 报告
         run: |
           set +e
           cd /tmp/prof
-          "$PERF" report -i /tmp/pf/perf.data --stdio --no-children -g none --percent-limit 0.5 2>/dev/null | head -45 > /tmp/pf/self.txt
+          "$PERF" report -i /tmp/pf/perf.data --stdio --no-children -g none --percent-limit 0.3 2>/dev/null | head -50 > /tmp/pf/self.txt
           "$PERF" report -i /tmp/pf/perf.data --stdio -g graph,0.5,caller --percent-limit 1 2>/dev/null | grep -v "^$" | head -80 > /tmp/pf/callers.txt
           echo "=== 自身耗时 top ==="; cat /tmp/pf/self.txt
           echo "=== 调用者视角（JSON/字符串相关） ==="; grep -n -i "json\|concat\|string\|hash\|property" /tmp/pf/callers.txt | head -30
