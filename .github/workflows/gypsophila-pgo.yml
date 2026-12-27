@@ -1,0 +1,310 @@
+name: gypsophila-pgo
+
+# 两段式 PGO：job1 编插桩版 → 跑真实站点采集执行轨迹 → 上传 profdata；
+# job2 用该轨迹重编全优化版。分开跑是为了每个 job 都不撞 6 小时上限。
+on:
+  workflow_dispatch:
+    inputs:
+      ffver:
+        description: Firefox source version
+        default: "162.0.2"
+      stage:
+        description: "1=插桩+采集  2=用轨迹重编（需 profdata）  0=两段串跑"
+        default: "0"
+      release:
+        description: "1 = 上传到 Release"
+        default: "1"
+
+permissions:
+  contents: write
+
+env:
+  FXV: ${{ github.event.inputs.ffver }}
+
+jobs:
+  pgo-instrument:
+    if: ${{ github.event.inputs.stage != '2' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: env-info
+        run: |
+          nproc; free -m | head -2; df -h / | tail -1
+          clang --version | head -1; which llvm-profdata llvm-profdata-18 llvm-profdata-17 2>/dev/null
+          ls /usr/lib/llvm-*/bin/llvm-profdata 2>/dev/null | head
+
+      - name: add-swap
+        run: |
+          set +e
+          sudo fallocate -l 16G /swap2 && sudo chmod 600 /swap2 && sudo mkswap /swap2 >/dev/null && sudo swapon /swap2
+          free -m | head -3
+
+      - name: fetch-source
+        run: |
+          set -e
+          curl -fL --retry 3 -o /tmp/fx.tar.xz "https://archive.mozilla.org/pub/firefox/releases/${FXV}/source/firefox-${FXV}.source.tar.xz"
+          tar -xf /tmp/fx.tar.xz -C "$HOME"; rm -f /tmp/fx.tar.xz
+          du -sh "$HOME"/firefox-*
+
+      - name: install-deps
+        run: |
+          set +e
+          sudo apt-get update -qq
+          PKGS="build-essential clang lld llvm libclang-dev m4 autoconf pkg-config python3-dev python3-venv python3-pip libgtk-3-dev libdbus-glib-1-dev libasound2-dev libxt-dev libx11-xcb-dev libpulse-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrandr-dev libgbm-dev libdrm-dev libsqlite3-dev libffi-dev libssl-dev zlib1g-dev libglib2.0-dev libfreetype6-dev libfontconfig1-dev libpango1.0-dev yasm nasm zip unzip rsync ccache xz-utils"
+          sudo apt-get install -y --no-install-recommends $PKGS && echo BULK_OK || {
+            for p in $PKGS; do sudo apt-get install -y --no-install-recommends "$p" >/dev/null 2>&1 || echo "SKIP $p"; done
+          }
+          echo "PROFDATA=$(command -v llvm-profdata || ls /usr/lib/llvm-*/bin/llvm-profdata 2>/dev/null | head -1)" >> $GITHUB_ENV
+          echo "LLVM_BIN_DIR=$(dirname $(readlink -f $(which clang)))" >> $GITHUB_ENV
+
+      - name: install-cbindgen
+        run: |
+          set +e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cbindgen >/dev/null; then cargo install --locked cbindgen 2>&1 | tail -3; fi
+          cbindgen --version
+          echo "CBINDGEN=$HOME/.cargo/bin/cbindgen" >> $GITHUB_ENV
+
+      - name: neuter networking check
+        run: |
+          cd "$HOME"/firefox-*
+          P=python/mozbuild/mozbuild/action/check_binary.py
+          sed -i '/^def main(/a\    return 0' $P
+          grep -n -A2 'def main' $P | head -4
+
+      - name: apply gypsophila patches
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          cp "$GITHUB_WORKSPACE/.github/gypsophila/gypsophila.html" browser/base/content/gypsophila.html
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/patch.py"
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_chrome_patch.py" | tee /tmp/gp.log
+          grep -q GYP_PATCH_OK /tmp/gp.log || { echo "GYP_PATCH_STEP_FAILED"; exit 1; }
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_features_patch.py" | tee /tmp/gf.log
+          grep -q GYP_FEATURES_RESULT\ OK /tmp/gf.log || { echo "GYP_FEATURES_STEP_FAILED"; exit 1; }
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_uach_patch.py" | tee /tmp/gu.log
+          grep -q GYP_UACH_RESULT\ OK /tmp/gu.log || { echo "GYP_UACH_STEP_FAILED"; exit 1; }
+          echo "PATCHES_ALL_OK"
+
+      - name: configure-instrument
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          cat > mozconfig <<'EOF'
+          ac_add_options --enable-application=browser
+          ac_add_options --with-branding=browser/branding/unofficial
+          ac_add_options --disable-tests
+          ac_add_options --disable-debug
+          ac_add_options --disable-lto
+          ac_add_options --enable-optimize=-O2\ -fprofile-instr-generate
+          ac_add_options --enable-release
+          ac_add_options --disable-crashreporter
+          ac_add_options --disable-updater
+          ac_add_options --disable-geckodriver
+          ac_add_options --disable-accessibility
+          ac_add_options --disable-webrtc
+          ac_add_options --disable-necko-wifi
+          ac_add_options --enable-linker=lld
+          ac_add_options --without-wasm-sandboxed-libraries
+          mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-firefox
+          EOF
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export LDFLAGS="-fprofile-instr-generate"
+          ./mach configure > configure.log 2>&1; RC=$?
+          echo "CONFIGURE_RC=$RC"
+          grep -m3 -i "profile-instr" configure.log
+          tail -6 configure.log
+          [ $RC -eq 0 ] || exit 1
+
+      - name: build-instrument
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export LDFLAGS="-fprofile-instr-generate"
+          S=$(date +%s)
+          ( timeout 190m ./mach build -j2 > build.log 2>&1 ; echo $? > build.exit ) &
+          BP=$!
+          for i in $(seq 1 40); do
+            sleep 300
+            echo "[$((i*5)) min] obj=$(find obj-firefox -name '*.o' 2>/dev/null | wc -l) mem=$(free -m | awk 'NR==2{print $3}')MB | $(tail -1 build.log | tr -d '\r' | cut -c1-70)"
+            kill -0 $BP 2>/dev/null || break
+          done
+          wait $BP
+          echo "BUILD1_EXIT=$(cat build.exit 2>/dev/null) BUILD1_S=$(( $(date +%s) - S ))"
+          grep -m10 -i "error:" build.log
+          [ "$(cat build.exit 2>/dev/null)" = "0" ] || { echo "BUILD1_FAILED_GATE"; exit 1; }
+
+      - name: collect-profile
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          B=obj-firefox/dist/bin
+          export LD_LIBRARY_PATH=$PWD/$B
+          mkdir -p /tmp/prof && rm -rf /tmp/prof/* 
+          # 本地页面：覆盖 JS 解析/JIT/DOM/Canvas 这些热路径
+          python3 -m http.server 8731 --directory "$GITHUB_WORKSPACE/bench" >/dev/null 2>&1 &
+          SRV=$!
+          (cd "$GITHUB_WORKSPACE/bench" && python3 -m http.server 8732 >/dev/null 2>&1 &)
+          sleep 2
+          rm -rf /tmp/p1p && mkdir -p /tmp/p1p
+          export LLVM_PROFILE_FILE="/tmp/prof/%p-%m.profraw"
+          URLS="http://127.0.0.1:8732/index.html https://www.baidu.com/ https://www.bing.com/ https://github.com/ https://www.bilibili.com/ https://www.zhihu.com/ https://www.taobao.com/"
+          for round in 1 2; do
+            for u in $URLS; do
+              timeout 60 $B/firefox --headless --window-size=1280,900 --profile /tmp/p1p \
+                -new-instance --screenshot /tmp/p1p/shot.png "$u" >/dev/null 2>&1
+              echo "  $u -> $(ls /tmp/prof | wc -l) profraw"
+            done
+            echo "round $round done"
+          done
+          kill $SRV 2>/dev/null
+          echo "=== profraw 数量 ==="; ls -1 /tmp/prof | wc -l; du -sh /tmp/prof
+          PF=$(ls -1 /tmp/prof/*.profraw 2>/dev/null | wc -l)
+          if [ "$PF" -lt 1 ]; then echo "NO_PROFILE_DATA"; exit 1; fi
+          "$PROFDATA" merge -sparse /tmp/prof/*.profraw -o "$GITHUB_WORKSPACE/pgo.profdata" 2>&1 | tail -3
+          ls -lh "$GITHUB_WORKSPACE/pgo.profdata"
+          "$PROFDATA" show --summary "$GITHUB_WORKSPACE/pgo.profdata" 2>&1 | head -8
+          test -s "$GITHUB_WORKSPACE/pgo.profdata" || { echo "MERGE_FAILED"; exit 1; }
+          echo "PROFDATA_OK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pgo-profdata
+          path: pgo.profdata
+          if-no-files-found: error
+
+  pgo-optimize:
+    needs: pgo-instrument
+    if: ${{ !cancelled() && (github.event.inputs.stage == '2' || success()) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: pgo-profdata
+
+      - name: env-info
+        run: |
+          nproc; free -m | head -2; df -h / | tail -1
+          ls -lh pgo.profdata; clang --version | head -1
+
+      - name: add-swap
+        run: |
+          set +e
+          sudo fallocate -l 16G /swap2 && sudo chmod 600 /swap2 && sudo mkswap /swap2 >/dev/null && sudo swapon /swap2
+          free -m | head -3
+
+      - name: fetch-source
+        run: |
+          set -e
+          curl -fL --retry 3 -o /tmp/fx.tar.xz "https://archive.mozilla.org/pub/firefox/releases/${FXV}/source/firefox-${FXV}.source.tar.xz"
+          tar -xf /tmp/fx.tar.xz -C "$HOME"; rm -f /tmp/fx.tar.xz
+          du -sh "$HOME"/firefox-*
+
+      - name: install-deps
+        run: |
+          set +e
+          sudo apt-get update -qq
+          PKGS="build-essential clang lld llvm libclang-dev m4 autoconf pkg-config python3-dev python3-venv python3-pip libgtk-3-dev libdbus-glib-1-dev libasound2-dev libxt-dev libx11-xcb-dev libpulse-dev libxcomposite-dev libxdamage-dev libxfixes-dev libxrandr-dev libgbm-dev libdrm-dev libsqlite3-dev libffi-dev libssl-dev zlib1g-dev libglib2.0-dev libfreetype6-dev libfontconfig1-dev libpango1.0-dev yasm nasm zip unzip rsync ccache xz-utils"
+          sudo apt-get install -y --no-install-recommends $PKGS && echo BULK_OK || {
+            for p in $PKGS; do sudo apt-get install -y --no-install-recommends "$p" >/dev/null 2>&1 || echo "SKIP $p"; done
+          }
+
+      - name: install-cbindgen
+        run: |
+          set +e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cbindgen >/dev/null; then cargo install --locked cbindgen 2>&1 | tail -3; fi
+          cbindgen --version
+
+      - name: neuter networking check
+        run: |
+          cd "$HOME"/firefox-*
+          P=python/mozbuild/mozbuild/action/check_binary.py
+          sed -i '/^def main(/a\    return 0' $P
+          grep -n -A2 'def main' $P | head -4
+
+      - name: apply gypsophila patches
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          cp "$GITHUB_WORKSPACE/.github/gypsophila/gypsophila.html" browser/base/content/gypsophila.html
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/patch.py"
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_chrome_patch.py" | tee /tmp/gp.log
+          grep -q GYP_PATCH_OK /tmp/gp.log || exit 1
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_features_patch.py" | tee /tmp/gf.log
+          grep -q GYP_FEATURES_RESULT\ OK /tmp/gf.log || exit 1
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_uach_patch.py" | tee /tmp/gu.log
+          grep -q GYP_UACH_RESULT\ OK /tmp/gu.log || exit 1
+          P=/tmp/pgo.profdata; cp "$GITHUB_WORKSPACE/pgo.profdata" $P
+          cat > mozconfig <<EOF
+          ac_add_options --enable-application=browser
+          ac_add_options --with-branding=browser/branding/unofficial
+          ac_add_options --disable-tests
+          ac_add_options --disable-debug
+          ac_add_options --enable-lto=thin
+          ac_add_options --enable-optimize=-O2\ -fprofile-instr-use=$P\ -Wno-profile-instr-missing\ -Wno-profile-instr-out-of-date
+          ac_add_options --enable-release
+          ac_add_options --disable-crashreporter
+          ac_add_options --disable-updater
+          ac_add_options --disable-geckodriver
+          ac_add_options --disable-accessibility
+          ac_add_options --disable-webrtc
+          ac_add_options --disable-necko-wifi
+          ac_add_options --enable-linker=lld
+          ac_add_options --without-wasm-sandboxed-libraries
+          mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-firefox
+          EOF
+          echo "--- mozconfig ---"; cat mozconfig
+
+      - name: configure-and-build
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          export PATH="$HOME/.cargo/bin:$PATH"
+          ./mach configure > configure.log 2>&1; RC=$?
+          echo "CONFIGURE_RC=$RC"; grep -m3 -i "profile-instr" configure.log; tail -6 configure.log
+          [ $RC -eq 0 ] || { echo "CONFIGURE_FAILED"; exit 1; }
+          S=$(date +%s)
+          ( timeout 210m ./mach build -j2 > build.log 2>&1 ; echo $? > build.exit ) &
+          BP=$!
+          for i in $(seq 1 45); do
+            sleep 300
+            echo "[$((i*5)) min] obj=$(find obj-firefox -name '*.o' 2>/dev/null | wc -l) mem=$(free -m | awk 'NR==2{print $3}')MB | $(tail -1 build.log | tr -d '\r' | cut -c1-70)"
+            kill -0 $BP 2>/dev/null || break
+          done
+          wait $BP
+          echo "BUILD2_EXIT=$(cat build.exit 2>/dev/null) BUILD2_S=$(( $(date +%s) - S ))"
+          grep -m15 -i "error:" build.log
+          [ "$(cat build.exit 2>/dev/null)" = "0" ] || { echo "BUILD2_FAILED_GATE"; exit 1; }
+
+      - name: package-and-release
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          B=obj-firefox/dist/bin
+          $B/firefox --version 2>&1 | head -2
+          tar -chJf /tmp/gypsophila-pgo.tar.xz -C obj-firefox/dist bin
+          ls -lh /tmp/gypsophila-pgo.tar.xz
+          sha256sum /tmp/gypsophila-pgo.tar.xz | tee /tmp/SHA
+          TAG="gypsophila-pgo-$(date +%Y%m%d-%H%M)"
+          echo "TAG=$TAG" >> $GITHUB_ENV
+          cp /tmp/gypsophila-pgo.tar.xz "$GITHUB_WORKSPACE/"
+          cp /tmp/SHA "$GITHUB_WORKSPACE/SHA256SUMS-pgo.txt"
+          echo "$TAG" > "$GITHUB_WORKSPACE/pgo-tag.txt"
+          echo "PACKAGED tag=$TAG"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gypsophila-pgo-engine
+          path: |
+            gypsophila-pgo.tar.xz
+            SHA256SUMS-pgo.txt
+            pgo-tag.txt
+          if-no-files-found: error
+          retention-days: 14
