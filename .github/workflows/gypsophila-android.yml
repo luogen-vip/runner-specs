@@ -18,6 +18,9 @@ on:
       abi:
         description: 目标 ABI 目录名（arm64-v8a / x86_64）
         default: "arm64-v8a"
+      profdata_run_id:
+        description: "非空则从该 run 的 pgo-profdata 制品取轨迹，做 PGO 优化构建"
+        default: ""
 
 permissions:
   contents: write
@@ -28,6 +31,19 @@ jobs:
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: fetch-pgo-profdata
+        if: ${{ inputs.profdata_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          gh run download "${{ inputs.profdata_run_id }}" -R "${{ github.repository }}" -n pgo-profdata -D /tmp/pd || echo "DOWNLOAD_FAIL"
+          ls -l /tmp/pd || true
+          cp /tmp/pd/pgo.profdata "$GITHUB_WORKSPACE/pgo.profdata" 2>/dev/null
+          ls -lh "$GITHUB_WORKSPACE/pgo.profdata" || echo "NO_PROFDATA"
 
       - name: env-info
         run: |
@@ -225,7 +241,17 @@ jobs:
           cd "$HOME"/firefox-*
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           NDK="${NDK_DIR:-$ANDROID_HOME/ndk/30.0.14904162}"
-          if [ "${{ github.event.inputs.optimize }}" = "1" ]; then OPT="ac_add_options --enable-optimize"; else OPT="ac_add_options --disable-optimize"; fi
+          PD="$GITHUB_WORKSPACE/pgo.profdata"
+          if [ -s "$PD" ]; then
+            # 用真实浏览轨迹做 IR 级 PGO；轨迹来自 x86_64 桌面跑分台，
+            # 跨架构喂给 arm64 时 clang 会对哈希不匹配的函数逐条跳过，属预期。
+            OPT="ac_add_options --enable-optimize=-O2\\ -fprofile-instr-use=$PD\\ -Wno-profile-instr-missing\\ -Wno-profile-instr-out-of-date"
+            echo "PGO_MODE=ON profdata=$(stat -c%s "$PD")B"
+          elif [ "${{ github.event.inputs.optimize }}" = "1" ]; then
+            OPT="ac_add_options --enable-optimize"; echo "PGO_MODE=OFF(O2)"
+          else
+            OPT="ac_add_options --disable-optimize"; echo "PGO_MODE=OFF(no-opt)"
+          fi
           # NDK r30 没有 libgcc，用 compiler-rt builtins 做同名垫片
           SHIM="$HOME/ndklibs"; mkdir -p "$SHIM"
           BUILTINS=$(find "$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib/clang" -name "libclang_rt.builtins-aarch64-android.a" 2>/dev/null | head -1)
