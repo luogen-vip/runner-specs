@@ -31,9 +31,10 @@ jobs:
 
       - name: env-info
         run: |
+          set +e
           nproc; free -m | head -2; df -h / | tail -1
-          clang --version | head -1; which llvm-profdata llvm-profdata-18 llvm-profdata-17 2>/dev/null
-          ls /usr/lib/llvm-*/bin/llvm-profdata 2>/dev/null | head
+          clang --version | head -1
+          echo "--- 当前可见的 llvm-profdata ---"; command -v llvm-profdata; ls /usr/lib/llvm-*/bin/llvm-profdata 2>/dev/null | head
 
       - name: add-swap
         run: |
@@ -56,8 +57,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends $PKGS && echo BULK_OK || {
             for p in $PKGS; do sudo apt-get install -y --no-install-recommends "$p" >/dev/null 2>&1 || echo "SKIP $p"; done
           }
-          echo "PROFDATA=$(command -v llvm-profdata || ls /usr/lib/llvm-*/bin/llvm-profdata 2>/dev/null | head -1)" >> $GITHUB_ENV
-          echo "LLVM_BIN_DIR=$(dirname $(readlink -f $(which clang)))" >> $GITHUB_ENV
+          P=$(command -v llvm-profdata || ls /usr/lib/llvm-*/bin/llvm-profdata 2>/dev/null | head -1)
+          [ -z "$P" ] && P=$(dirname $(readlink -f $(which clang)))/llvm-profdata
+          echo "PROFDATA=$P" >> $GITHUB_ENV
+          echo "--- llvm-profdata: $P ---"; "$P" --version 2>&1 | head -3
 
       - name: install-cbindgen
         run: |
@@ -190,6 +193,7 @@ jobs:
 
       - name: env-info
         run: |
+          set +e
           nproc; free -m | head -2; df -h / | tail -1
           ls -lh pgo.profdata; clang --version | head -1
 
