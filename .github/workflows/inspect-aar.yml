@@ -35,7 +35,7 @@ jobs:
           if [ -n "$AAR" ]; then unzip -p "$AAR" jni/arm64-v8a/libxul.so > "$SO" 2>/dev/null || true; fi
           if [ ! -s "$SO" ]; then cp x/bin/libxul.so "$SO" 2>/dev/null || true; fi
           ls -l "$SO"
-          for k in getHighEntropyValues userAgentData Gypsophila dom.payments.request.enabled; do
+          for k in getHighEntropyValues userAgentData Gypsophila dom.payments.request.enabled HLSDecoder mpegurl m3u8; do
             C=$(strings -a "$SO" | grep -c "$k")
             echo "  $k -> $C"
           done
