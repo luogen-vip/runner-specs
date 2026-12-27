@@ -169,19 +169,50 @@ def suite(name, driver):
     return res
 
 
-def main():
-    results = []
+def pref_variants():
+    """bench/prefs/*.json 里的每份参数都会在同一个 job、同一台机器上单独跑一遍。"""
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prefs")
+    out = []
+    if os.path.isdir(d):
+        for f in sorted(os.listdir(d)):
+            if f.endswith(".json"):
+                try:
+                    with open(os.path.join(d, f)) as fh:
+                        out.append((f[:-5], json.load(fh)))
+                except Exception:
+                    pass
+    return out
+
+
+def make_fx(prefs=None):
     fx = FxO()
     fx.add_argument("-headless")
     fx.add_argument("--width=1280")
     fx.add_argument("--height=900")
     fx.binary_location = os.environ["FX"]
+    if prefs:
+        for k, v in prefs.items():
+            fx.set_preference(k, v)
+    return fx
+
+
+def main():
+    results = []
+    fx = make_fx()
     try:
         d1 = webdriver.Firefox(options=fx, service=FxS("/usr/local/bin/geckodriver"))
         results.append(suite("GYPSOPHILA_Gecko162", d1))
         d1.quit()
     except Exception as e:
         results.append({"name": "GYPSOPHILA_Gecko162", "fatal": str(e)[:220]})
+    for name, prefs in pref_variants():
+        label = "GEO__" + name
+        try:
+            d = webdriver.Firefox(options=make_fx(prefs), service=FxS("/usr/local/bin/geckodriver"))
+            results.append(suite(label, d))
+            d.quit()
+        except Exception as e:
+            results.append({"name": label, "fatal": str(e)[:220]})
     try:
         co = CrO()
         co.add_argument("--headless=new")
