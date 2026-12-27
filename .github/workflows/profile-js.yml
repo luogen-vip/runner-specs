@@ -1,0 +1,119 @@
+name: js-profile
+
+# 用 perf 采样真实引擎跑 JSON / 字符串拼接负载，找出热点函数。
+# 目的：源码改哪里由采样决定，不靠猜。
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "含桌面引擎 artifact 的 run id"
+        required: true
+        default: "51939458598"
+      artifact_name:
+        description: "artifact 名"
+        required: false
+        default: "gypsophila-engine"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: bench
+
+      - name: 取引擎
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p eng && cd eng
+          gh run download "${{ inputs.run_id }}" -R "${{ github.repository }}" -n "${{ inputs.artifact_name }}"
+          T=$(find . -name "*.tar.xz" | head -1); echo "TAR=$T"; tar -xf "$T"
+          FX=$(find . -maxdepth 4 -type f -name firefox | head -1); chmod +x "$FX"
+          D=$(dirname "$(readlink -f "$FX")")
+          echo "FX=$(readlink -f "$FX")" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$D" >> "$GITHUB_ENV"
+          echo "=== 符号表情况 ==="
+          file "$D/libxul.so" | cut -c1-160
+          nm -C --defined-only "$D/libxul.so" 2>/dev/null | wc -l
+          nm -C --defined-only "$D/libxul.so" 2>/dev/null | grep -c "JSON\|ConcatStrings" || true
+
+      - name: 准备 perf
+        run: |
+          set +e
+          sudo sysctl -w kernel.perf_event_paranoid=1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends linux-tools-common linux-tools-generic linux-tools-`uname -r` >/dev/null 2>&1
+          command -v perf || ls /usr/lib/linux-tools-*/perf 2>/dev/null
+          PERF=$(command -v perf || ls /usr/lib/linux-tools-*/perf 2>/dev/null | head -1)
+          echo "PERF=$PERF" >> "$GITHUB_ENV"
+          "$PERF" --version || echo "PERF_MISSING"
+
+      - name: 造压测页
+        run: |
+          set -e
+          mkdir -p /tmp/prof
+          python3 - <<'PY'
+          import json, random
+          random.seed(7)
+          items=[]
+          for i in range(60000//1):
+              items.append({"id":i,"name":"user_%d"%i,"score":random.random()*100,"active":i%3==0,"tags":["a","b","c"]})
+          body=json.dumps(items)
+          open('/tmp/prof/data.json','w').write(body)
+          # 页面：分别跑三条负载，各 4 秒，便于在采样里区分阶段
+          html='''<!doctype html><meta charset="utf-8"><body><pre id=o></pre><script>
+          var out=document.getElementById('o');
+          function hot(label, fn, ms){
+            var t0=performance.now(), n=0;
+            while(performance.now()-t0<ms){ fn(); n++; }
+            out.textContent += label+": "+n+" 次 "+((performance.now()-t0)/n).toFixed(3)+" ms/次\\n";
+          }
+          fetch('data.json').then(function(r){return r.text()}).then(function(txt){
+            hot('JSON.parse', function(){ JSON.parse(txt); }, 4000);
+            var parts=[]; for(var i=0;i<60000;i++) parts.push("chunk"+i+"-value");
+            hot('strcat', function(){ var s=""; for(var i=0;i<parts.length;i++){ s += parts[i]; } return s.length; }, 4000);
+            var o={}; for(var k=0;k<200;k++){ o["k"+k]=k; }
+            hot('obj-prop', function(){ var x={}; for(var k=0;k<200;k++){ x["k"+k]=k; } return x; }, 4000);
+            window.__done=1;
+          });
+          </script>'''
+          open('/tmp/prof/index.html','w').write(html)
+          print("data.json", len(body), "字节")
+          PY
+          ls -l /tmp/prof
+
+      - name: perf 采样
+        run: |
+          set +e
+          cd /tmp/prof
+          (python3 -m http.server 8799 >/dev/null 2>&1 &) ; sleep 2
+          rm -rf /tmp/pf && mkdir -p /tmp/pf
+          "$PERF" record -F 499 -g --call-graph fp -o /tmp/pf/perf.data \
+            timeout 25 "$FX" --headless --window-size=1280,900 --profile /tmp/pf/pprofile http://127.0.0.1:8799/index.html > /tmp/pf/run.log 2>&1
+          echo "record rc=$?"
+          ls -lh /tmp/pf/perf.data
+          echo "=== 负载是否跑完（页面输出） ==="
+          "$FX" --version 2>&1 | head -1
+
+      - name: perf 报告
+        run: |
+          set +e
+          cd /tmp/prof
+          "$PERF" report -i /tmp/pf/perf.data --stdio --no-children -g none --percent-limit 0.5 2>/dev/null | head -45 > /tmp/pf/self.txt
+          "$PERF" report -i /tmp/pf/perf.data --stdio -g graph,0.5,caller --percent-limit 1 2>/dev/null | grep -v "^$" | head -80 > /tmp/pf/callers.txt
+          echo "=== 自身耗时 top ==="; cat /tmp/pf/self.txt
+          echo "=== 调用者视角（JSON/字符串相关） ==="; grep -n -i "json\|concat\|string\|hash\|property" /tmp/pf/callers.txt | head -30
+          echo "=== 是否有符号 ==="; head -20 /tmp/pf/self.txt | grep -c "0x" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: js-profile
+          path: /tmp/pf/*.txt
+          if-no-files-found: warn
