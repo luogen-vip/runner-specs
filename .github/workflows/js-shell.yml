@@ -25,7 +25,8 @@ jobs:
         run: |
           set +e
           nproc; free -m | head -2; clang --version | head -1
-          which autoconf2.13 autoconf m4
+          command -v autoconf2.13; command -v autoconf; command -v m4
+          exit 0
 
       - name: fetch-source
         run: |
