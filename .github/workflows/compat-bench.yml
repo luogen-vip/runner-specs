@@ -18,6 +18,14 @@ on:
         description: "run_id 模式下要取的 artifact 名"
         required: false
         default: "gypsophila-engine"
+      run_id_2:
+        description: "非空则同 job 内再跑一个引擎（A/B 对比用），与本机 Chrome 三方同测"
+        required: false
+        default: ""
+      artifact_name_2:
+        description: "第二个引擎的 artifact 名"
+        required: false
+        default: "gypsophila-pgo-engine"
 permissions:
   contents: read
 jobs:
@@ -51,6 +59,24 @@ jobs:
           echo "--- 包里符号链接是否断裂 ---"
           find "$D" -maxdepth 1 -type l ! -exec test -e {} \; -print 2>/dev/null | head -5
           LD_LIBRARY_PATH="$D" "$FX" --version || true
+      - name: 取第二个引擎（同机 A/B）
+        if: ${{ inputs.run_id_2 != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          mkdir -p eng2 && cd eng2
+          gh run download "${{ inputs.run_id_2 }}" -R "${{ github.repository }}" -n "${{ inputs.artifact_name_2 }}"
+          T=$(find . -name "*.tar.xz" | head -1); echo "TAR2=$T"
+          [ -n "$T" ] && tar -xf "$T"
+          FX2=$(find . -maxdepth 4 -type f -name firefox | head -1)
+          chmod +x "$FX2"
+          D2=$(dirname "$(readlink -f "$FX2")")
+          echo "FX2=$(readlink -f "$FX2")" >> "$GITHUB_ENV"
+          echo "NO_VARIANTS=1" >> "$GITHUB_ENV"
+          echo "--- 引擎2 版本 ---"; LD_LIBRARY_PATH="$D2" "$FX2" --version 2>&1 | head -2
+          echo "--- 引擎2 断链 ---"; find "$D2" -maxdepth 1 -type l ! -exec test -e {} \; -print 2>/dev/null | head -3
+
       - name: 装驱动
         run: |
           pip3 install -q selenium
