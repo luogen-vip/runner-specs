@@ -39,7 +39,7 @@ jobs:
         run: |
           set +e
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential clang lld llvm m4 autoconf2.13 python3-dev zip unzip xz-utils zlib1g-dev libffi-dev pkg-config >/dev/null 2>&1 && echo DEPS_OK || echo DEPS_PARTIAL
+          sudo apt-get install -y --no-install-recommends build-essential clang lld llvm m4 autoconf2.13 python3-dev zip unzip xz-utils zlib1g-dev libffi-dev pkg-config libicu-dev >/dev/null 2>&1 && echo DEPS_OK || echo DEPS_PARTIAL
           autoconf2.13 --version 2>/dev/null | head -1 || echo NO_AUTOCONF213
 
       - name: install-cbindgen
@@ -61,7 +61,7 @@ jobs:
           mkdir -p _b && cd _b
           S=$(date +%s)
           ../configure --enable-optimize --disable-debug --disable-tests \
-              --without-intl-api --disable-jemalloc > cfg.log 2>&1
+              --disable-jemalloc > cfg.log 2>&1
           CFRC=$?
           echo "CFG_RC=$CFRC S=$(( $(date +%s) - S ))s"
           tail -15 cfg.log
