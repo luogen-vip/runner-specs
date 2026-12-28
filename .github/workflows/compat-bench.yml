@@ -95,5 +95,7 @@ jobs:
           "$FX" --headless --no-remote --profile /tmp/p1 --screenshot /tmp/s.png about:blank 2>&1 | tail -15
           ls -l /tmp/s.png 2>/dev/null || echo NO_SCREENSHOT
       - name: 跑对比
+        env:
+          SITE_TESTS: ${{ inputs.site_tests }}
         run: |
           python3 bench/bench.py 2>&1 | tail -30
