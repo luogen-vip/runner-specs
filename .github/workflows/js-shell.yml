@@ -103,6 +103,13 @@ jobs:
           $TS "$JSBIN" "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/base.log 2>&1
           grep -E "JSON_LEN|BENCH|DONE|Error|Assertion" /tmp/base.log | tee /tmp/base.txt
 
+      - name: bench-node-v8
+        run: |
+          set +e
+          node --version
+          node "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/node.log 2>&1
+          grep -E "BENCH|DONE|Error" /tmp/node.log | sed 's/^/NODE /' | tee /tmp/node.txt
+
       - name: patch-and-rebuild
         if: ${{ inputs.ab == '1' && inputs.nextpatch != 'none' }}
         run: |
