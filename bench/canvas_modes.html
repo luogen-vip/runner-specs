@@ -16,6 +16,29 @@ function drawArcFill() {
   }
 }
 
+// 同样 5000 条路径，只把半径改成 30：面积 25 倍。若耗时几乎不变，说明瓶颈是每路径固定开销
+function drawArcBig() {
+  for (var i = 0; i < N; i++) {
+    g.beginPath();
+    g.arc((i * 37) % 400, (i * 53) % 400, 30, 0, 6.2832);
+    g.fill();
+  }
+}
+
+// 圆弧改成 4 段折线闭合：形状接近，去掉曲线求根（SkFindUnitQuadRoots）
+function drawPolyCircle() {
+  for (var i = 0; i < N; i++) {
+    var cx = (i * 37) % 400, cy = (i * 53) % 400;
+    g.beginPath();
+    g.moveTo(cx + 6, cy);
+    g.lineTo(cx, cy + 6);
+    g.lineTo(cx - 6, cy);
+    g.lineTo(cx, cy - 6);
+    g.closePath();
+    g.fill();
+  }
+}
+
 // 同一个 Path2D 复用，去掉每轮重建路径的成本
 var p = new Path2D();
 p.arc(0, 0, 6, 0, 6.2832);
@@ -64,6 +87,8 @@ var out = {};
 out.arc_fill = measure(drawArcFill);
 out.path_reuse = measure(drawPathReuse);
 out.fill_rect = measure(drawRect);
+out.arc_fill_big = measure(drawArcBig);
+out.poly_circle = measure(drawPolyCircle);
 document.title = 'DONE';
 window.__res = out;
 </script>
