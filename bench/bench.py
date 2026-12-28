@@ -170,6 +170,9 @@ def suite(name, driver):
     except Exception as e:
         res["page_error"] = str(e).split("\n")[0][:160]
     sites = {}
+    if os.environ.get("SITE_TESTS", "1") != "1":
+        res["sites"] = {}
+        return res
     for u in SITES:
         # 第一次导航含冷启动（DNS/连接池/JIT/磁盘缓存全空），单列为 cold_ms，
         # 不计入热态中位数，否则一次 5-8 秒的冷启动会污染整站结论。
