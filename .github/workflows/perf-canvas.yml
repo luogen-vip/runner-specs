@@ -1,0 +1,76 @@
+name: perf-canvas
+
+# 用 perf 给满天星引擎的 Canvas2D 画圆路径采热点：
+# 实测 Canvas 画 5000 个圆比 Chrome 慢 10.7 倍，且开关 pref 无效，必须看栈。
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "桌面引擎 artifact 所在 run id"
+        default: "51939458598"
+      artifact_name:
+        description: "artifact 名"
+        default: "gypsophila-engine"
+      seconds:
+        description: "采样秒数"
+        default: "10"
+
+permissions:
+  contents: read
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: bench
+      - name: 取引擎
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p eng && cd eng
+          gh run download "${{ inputs.run_id }}" -R "${{ github.repository }}" -n "${{ inputs.artifact_name }}"
+          T=$(find . -name "*.tar.xz" | head -1); tar -xf "$T"
+          FX=$(find . -maxdepth 4 -type f -name firefox | head -1); chmod +x "$FX"
+          D=$(dirname "$(readlink -f "$FX")")
+          echo "FX=$(readlink -f "$FX")" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$D" >> "$GITHUB_ENV"
+          LD_LIBRARY_PATH="$D" "$FX" --version | head -2
+
+      - name: 装依赖
+        run: |
+          set +e
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-3-0 libdbus-glib-1-2 libxt6 libasound2t64 libx11-xcb1 libpci3 linux-tools-generic >/dev/null 2>&1
+          echo DEPS_DONE
+          PERF=$(command -v perf || ls /usr/lib/linux-tools-*/perf 2>/dev/null | head -1)
+          echo "PERF=$PERF" >> "$GITHUB_ENV"
+          $PERF --version | head -1
+
+      - name: perf 采样
+        run: |
+          set +e
+          sudo sysctl -w kernel.perf_event_paranoid=1 >/dev/null 2>&1
+          SEC=${{ inputs.seconds }}
+          timeout 40 "$PERF" record -F 499 -g -o /tmp/p.data -- \
+            "$FX" -headless -width 800 -height 600 "file://$GITHUB_WORKSPACE/bench/canvas_stress.html#${SEC}000" > /tmp/fx.log 2>&1
+          echo "record rc=$?"; tail -5 /tmp/fx.log
+          echo "=== 顶层热点（按自身耗时）==="
+          "$PERF" report -i /tmp/p.data --stdio --no-children -g none --percent-limit 0.5 2>/tmp/perr.txt | head -40 | tee /tmp/top.txt
+          echo "=== 调用栈视角（只看 canvas/skia 相关）==="
+          "$PERF" report -i /tmp/p.data --stdio -g graph,0.5 --percent-limit 1.0 2>/dev/null \
+            | grep -i -B2 -A12 "arc\|SkCanvas\|DrawTarget\|Paint\|Path" | head -60 | tee /tmp/calls.txt
+          echo "=== 报告错误(若有) ==="; head -5 /tmp/perr.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: perf-canvas
+          path: |
+            /tmp/top.txt
+            /tmp/calls.txt
+            /tmp/fx.log
+          if-no-files-found: warn
+          retention-days: 14
