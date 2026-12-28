@@ -92,16 +92,16 @@ jobs:
           JSBIN=$(find "$PWD" -maxdepth 4 -type f -name js -perm -u+x | head -1)
           echo "JSBIN=$JSBIN" >> "$GITHUB_ENV"
           echo "SRCROOT=$HOME/$(ls "$HOME" | grep -m1 '^firefox-')" >> "$GITHUB_ENV"
+          cp "$JSBIN" /tmp/js_base_bin && chmod +x /tmp/js_base_bin && echo BASE_BIN_SAVED
+          echo "TASKSET=$(command -v taskset)" >> "$GITHUB_ENV"
           "$JSBIN" -e "print('VERSION ' + version())" 2>&1 | head -2
 
       - name: bench-base
         run: |
           set +e
-          "$JSBIN" "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/base.log 2>&1
-          grep -E "JSON_LEN|BENCH|DONE|Error" /tmp/base.log | tee /tmp/base.txt
-          echo "--- 带 Ion ---"
-          "$JSBIN" --ion-eager "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/base_ion.log 2>&1
-          grep -E "BENCH" /tmp/base_ion.log | tee /tmp/base_ion.txt
+          TS="${TASKSET:+$TASKSET -c 2}"
+          $TS "$JSBIN" "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/base.log 2>&1
+          grep -E "JSON_LEN|BENCH|DONE|Error|Assertion" /tmp/base.log | tee /tmp/base.txt
 
       - name: patch-and-rebuild
         if: ${{ inputs.ab == '1' && inputs.nextpatch != 'none' }}
@@ -120,15 +120,20 @@ jobs:
           if [ $RRC -ne 0 ]; then echo "REBUILD_FAILED_GATE"; tail -25 rebuild.log; exit 1; fi
           ls -l --time-style=+%H:%M:%S "$JSBIN"
 
-      - name: bench-patched
+      - name: bench-interleaved
         if: ${{ inputs.ab == '1' && inputs.nextpatch != 'none' }}
         run: |
           set +e
-          "$JSBIN" "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/patched.log 2>&1
-          grep -E "JSON_LEN|BENCH|DONE|Error" /tmp/patched.log | tee /tmp/patched.txt
-          echo "--- 带 Ion ---"
-          "$JSBIN" --ion-eager "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/patched_ion.log 2>&1
-          grep -E "BENCH" /tmp/patched_ion.log | tee /tmp/patched_ion.txt
+          TS="${TASKSET:+$TASKSET -c 2}"
+          B="$GITHUB_WORKSPACE/bench/shell_bench.js"
+          rm -f /tmp/abA_*.txt /tmp/abB_*.txt
+          for r in 1 2 3 4; do
+            $TS /tmp/js_base_bin "$B" > /tmp/abA_$r.txt 2>&1
+            $TS "$JSBIN"           "$B" > /tmp/abB_$r.txt 2>&1
+          done
+          for f in /tmp/abA_*.txt /tmp/abB_*.txt; do
+            echo "-- $f"; grep -E "BENCH|Error|Assertion" "$f" | head -6
+          done
 
       - name: compare
         if: ${{ inputs.ab == '1' && inputs.nextpatch != 'none' }}
@@ -144,12 +149,22 @@ jobs:
                       if m: d[m.group(1)]=(float(m.group(2)),float(m.group(3)))
               except FileNotFoundError: pass
               return d
-          b=load("/tmp/base.txt"); q=load("/tmp/patched.txt")
-          print("=== 同机 A/B（原版 vs 属性名缓存补丁）===")
-          for k in b:
-              if k not in q: continue
-              bm, bn = b[k]; qm, qn = q[k]
-              print("%-22s 原版 %7.2fms  补丁 %7.2fms  变化 %+6.1f%%  (min %6.2f -> %6.2f)" % (k, bm, qm, (bm-qm)/bm*100.0, bn, qn))
+          import glob, statistics as st
+          def load_glob(pat):
+              per = {}
+              for p in sorted(glob.glob(pat)):
+                  for k, v in load(p).items():
+                      per.setdefault(k, []).append(v[0])
+              return per
+          A = load_glob("/tmp/abA_*.txt"); Bq = load_glob("/tmp/abB_*.txt")
+          print("=== 同机交错 A/B（4 轮交替，取各轮中位数的中位数）===")
+          print("%-24s %10s %10s %9s %9s" % ("基准", "基线ms", "改动ms", "变化", "各轮范围"))
+          for k in A:
+              if k not in Bq: continue
+              av = st.median(A[k]); bv = st.median(Bq[k])
+              print("%-24s %10.2f %10.2f %+8.1f%%   A[%.1f-%.1f] B[%.1f-%.1f]" % (
+                  k, av, bv, (av - bv) / av * 100.0,
+                  min(A[k]), max(A[k]), min(Bq[k]), max(Bq[k])))
           PY
 
       - name: perf（可选）
@@ -177,8 +192,8 @@ jobs:
           path: |
             /tmp/base.txt
             /tmp/base_ion.txt
-            /tmp/patched.txt
-            /tmp/patched_ion.txt
+            /tmp/abA_1.txt
+            /tmp/abB_1.txt
             /tmp/ab.txt
             /tmp/self.txt
           if-no-files-found: warn
