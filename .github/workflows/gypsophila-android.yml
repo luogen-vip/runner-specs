@@ -3,6 +3,9 @@ name: gypsophila-android
 on:
   workflow_dispatch:
     inputs:
+      engine_patch:
+        description: "引擎源码补丁脚本名（none=不打）"
+        default: "none"
       ffver:
         description: Firefox source version
         default: "162.0.2"
@@ -207,6 +210,13 @@ jobs:
           grep -n "attribute any userAgentData" dom/webidl/Navigator.webidl
           grep -c "GypUAGetHighEntropyValues" dom/base/Navigator.cpp
           grep -n "dom_payments_request_enabled" dom/payments/PaymentRequest.cpp
+          if [ "${{ inputs.engine_patch }}" != "none" ]; then
+            python3 "$GITHUB_WORKSPACE/.github/gypsophila/${{ inputs.engine_patch }}" | tee /tmp/ge.log
+            grep -q "RESULT OK" /tmp/ge.log || { echo "ENGINE_PATCH_STEP_FAILED"; exit 1; }
+            echo "--- 引擎补丁校验 ---"
+            grep -n "GypKeyCacheSize" js/src/vm/JSONParser.h | head -3
+            grep -c "gypKeyCacheHits" js/src/vm/JSONParser.cpp
+          fi
 
       - name: patch-cmdline-tools-version
         run: |
