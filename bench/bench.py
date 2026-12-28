@@ -60,20 +60,28 @@ FEATURES = [
 ]
 
 BENCH = r"""
-function t(f){var a=[];for(var w=0;w<2;w++){f();}for(var i=0;i<5;i++){var s=performance.now();f();a.push(performance.now()-s);}a.sort(function(x,y){return x-y});return a[2];}
+// 自适应重复：单次 < 400ms 的测试在 1ms 计时精度下不可信，统一折成 µs/次
+function measure(fn, minMs){
+  minMs = minMs || 400;
+  fn(); fn();
+  var n = 1;
+  for(;;){
+    var t0 = performance.now();
+    for(var i=0;i<n;i++) fn();
+    var el = performance.now() - t0;
+    if(el >= minMs || n > (1<<24)) return el*1000/n;
+    n *= 2;
+  }
+}
 var r={};
-r.sort=t(function(){var a=[];for(var i=0;i<800000;i++)a.push((i*2654435761)%1000003);a.sort(function(x,y){return x-y});});
-r.json=t(function(){var o=[];for(var i=0;i<60000;i++)o.push({i:i,s:'x'+i,a:[1,2,3]});var s=JSON.stringify(o);JSON.parse(s);});
-r.strcat=t(function(){var s='';for(var i=0;i<600000;i++)s+='ab'+i;});
-r.dom=t(function(){var f=document.createDocumentFragment();for(var i=0;i<60000;i++){var e=document.createElement('div');e.className='c';e.textContent='n'+i;f.appendChild(e);}var st=document.getElementById('stage');st.appendChild(f);st.offsetHeight;st.textContent='';});
-r.layout=t(function(){document.body.offsetHeight;});
-r.restyle=t(function(){document.body.className='x';document.body.offsetHeight;document.body.className='';});
-r.canvas=t(function(){var c=document.createElement('canvas');c.width=400;c.height=400;var g=c.getContext('2d');for(var i=0;i<120000;i++){g.fillStyle=i%2?'#f00':'#00f';g.fillRect(i%400,(i*7)%400,4,4);}});
-r.math=t(function(){var s=0;for(var i=0;i<2000000;i++)s+=Math.sqrt(i)*Math.sin((i%360)*0.017);});
-r.regex=t(function(){var s='';for(var i=0;i<10000;i++)s='a1b2c3d4-efgh'.replace(/([a-z])(\d)/g,'$2$1');return s;});
-r.dom20k=t(function(){var f=document.createDocumentFragment();for(var i=0;i<20000;i++){var e=document.createElement('div');e.textContent='x'+i;f.appendChild(e);}return f.childNodes.length;});
-r.canvas5k=t(function(){var c=document.createElement('canvas');c.width=400;c.height=400;var g=c.getContext('2d');for(var i=0;i<5000;i++){g.beginPath();g.arc((i*37)%400,(i*53)%400,6,0,6.2832);g.fill();}});
-r.json3w=t(function(){var o=[];for(var i=0;i<30000;i++)o.push({id:i,name:'user_'+i,score:i*0.5,active:i%3===0,tags:['a','b','c']});var t=JSON.stringify(o);JSON.parse(t);});
+r.sort=measure(function(){var a=[];for(var i=0;i<200000;i++)a.push((i*2654435761)%1000003);a.sort(function(x,y){return x-y});});
+r.json=measure(function(){var o=[];for(var i=0;i<30000;i++)o.push({id:i,name:'user_'+i,score:i*0.5,active:i%3===0,tags:['a','b','c']});var s=JSON.stringify(o);JSON.parse(s);});
+r.strcat=measure(function(){var s='';for(var i=0;i<500000;i++)s+='ab'+i;});
+r.dom20k=measure(function(){var f=document.createDocumentFragment();for(var i=0;i<20000;i++){var e=document.createElement('div');e.textContent='x'+i;f.appendChild(e);}return f.childNodes.length;});
+r.canvas5k=measure(function(){var c=document.createElement('canvas');c.width=400;c.height=400;var g=c.getContext('2d');for(var i=0;i<5000;i++){g.beginPath();g.arc((i*37)%400,(i*53)%400,6,0,6.2832);g.fill();}});
+r.regex=measure(function(){var s='';for(var i=0;i<10000;i++)s='a1b2c3d4-efgh'.replace(/([a-z])(\d)/g,'$2$1');return s;});
+r.math=measure(function(){var s=0;for(var i=0;i<2000000;i++)s+=Math.sqrt(i)*Math.sin((i%360)*0.017);});
+r.layout=measure(function(){document.body.offsetHeight;});
 JSON.stringify(r);
 """
 
@@ -156,7 +164,7 @@ def suite(name, driver):
         res["features_pass"] = sum(1 for _, v in feats if v)
         res["features_total"] = len(feats)
         res["missing"] = [k for k, v in feats if not v]
-        res["bench"] = {k: round(v, 1) for k, v in json.loads(driver.execute_script("return window.__bench()")).items()}
+        res["bench_us_per_op"] = {k: round(v) for k, v in json.loads(driver.execute_script("return window.__bench()")).items()}
         time.sleep(0.6)
         res["ua_deep"] = driver.execute_script("return window.__deep")
     except Exception as e:
