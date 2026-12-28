@@ -9,8 +9,14 @@ on:
         description: Firefox source version
         default: "162.0.2"
       ab:
-        description: "1 = 同机两阶段 A/B（原版 → 打补丁 → 增量重编），0 = 只测原版"
+        description: "1 = 同机两阶段 A/B（基线 → 打补丁 → 增量重编），0 = 只测基线"
         default: "1"
+      prepatch:
+        description: "基线阶段先应用的补丁脚本名，none=不打"
+        default: "none"
+      nextpatch:
+        description: "第二阶段增量补丁脚本名，none=不打"
+        default: "gyp_gctune_patch.py"
       perfprof:
         description: "1 = 同时做 perf 采样（只采补丁版）"
         default: "0"
@@ -53,6 +59,14 @@ jobs:
           cbindgen --version
           echo "CBINDGEN=$HOME/.cargo/bin/cbindgen" >> "$GITHUB_ENV"
 
+      - name: apply-prepatch
+        if: ${{ inputs.prepatch != 'none' }}
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/${{ inputs.prepatch }}" | tee /tmp/pre.log
+          grep -q "RESULT OK" /tmp/pre.log || { echo "PREPATCH_FAILED"; exit 1; }
+
       - name: build-shell-base
         run: |
           set +e
@@ -90,12 +104,12 @@ jobs:
           grep -E "BENCH" /tmp/base_ion.log | tee /tmp/base_ion.txt
 
       - name: patch-and-rebuild
-        if: ${{ inputs.ab == '1' }}
+        if: ${{ inputs.ab == '1' && inputs.nextpatch != 'none' }}
         run: |
           set +e
           cd "$SRCROOT"
-          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_json_keycache_patch.py" | tee /tmp/kc.log
-          grep -q "GYP_JSONKC_RESULT OK" /tmp/kc.log || { echo "KEYCACHE_PATCH_FAILED"; exit 1; }
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/${{ inputs.nextpatch }}" | tee /tmp/kc.log
+          grep -q "RESULT OK" /tmp/kc.log || { echo "NEXTPATCH_FAILED"; exit 1; }
           export PATH="$HOME/.cargo/bin:$PATH"; export CBINDGEN="$HOME/.cargo/bin/cbindgen"
           cd js/src/_b
           S=$(date +%s)
@@ -107,7 +121,7 @@ jobs:
           ls -l --time-style=+%H:%M:%S "$JSBIN"
 
       - name: bench-patched
-        if: ${{ inputs.ab == '1' }}
+        if: ${{ inputs.ab == '1' && inputs.nextpatch != 'none' }}
         run: |
           set +e
           "$JSBIN" "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/patched.log 2>&1
@@ -117,7 +131,7 @@ jobs:
           grep -E "BENCH" /tmp/patched_ion.log | tee /tmp/patched_ion.txt
 
       - name: compare
-        if: ${{ inputs.ab == '1' }}
+        if: ${{ inputs.ab == '1' && inputs.nextpatch != 'none' }}
         run: |
           set +e
           python3 - <<'PY' | tee /tmp/ab.txt
