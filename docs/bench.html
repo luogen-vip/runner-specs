@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>满天星引擎 · 手机端基准与兼容性自查</title>
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;padding:14px 14px 40px;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;background:#f5f6f8;color:#17202a}
+h1{font-size:19px;margin:4px 0 2px}
+.sub{color:#5d6d7e;font-size:13px;margin-bottom:12px}
+.card{background:#fff;border-radius:12px;padding:12px 14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+.card h2{font-size:15px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}
+button{border:0;border-radius:9px;padding:11px 16px;font-size:15px;font-weight:600;background:#1a73e8;color:#fff}
+button.ghost{background:#eef3fd;color:#1a56b8}
+button:active{transform:scale(.98)}
+#runbtn{width:100%;padding:14px;font-size:16px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px dashed #e6e9ee;font-size:13.5px}
+.row:last-child{border:0}
+.row b{font-variant-numeric:tabular-nums;font-weight:600}
+.ok{color:#0f8a4a;font-weight:700}
+.no{color:#c0392b;font-weight:700}
+.warn{color:#b8860b;font-weight:700}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+#summary{white-space:pre-wrap;word-break:break-all;background:#0f1720;color:#c9e3ff;border-radius:10px;padding:11px;font-size:12px;line-height:1.55;font-family:ui-monospace,Menlo,Consolas,monospace;max-height:240px;overflow:auto}
+.tag{font-size:12px;color:#5d6d7e;font-weight:400}
+</style>
+<h1>满天星引擎 · 手机端基准</h1>
+<div class="sub" id="ua">读取浏览器信息…</div>
+
+<button id="runbtn">开始测试（约 20 秒）</button>
+
+<div class="card"><h2>兼容性 <span class="tag" id="featcount"></span></h2><div id="feat"></div></div>
+<div class="card"><h2>性能（3 次取中位）</h2><div id="perf"><div class="row"><span>点上方按钮开始</span></div></div></div>
+<div class="card"><h2>结果（复制发给我）<span></span></h2>
+  <div id="summary">运行后此处出现可复制的结果。</div>
+  <div style="margin-top:10px"><button class="ghost" id="copybtn">复制结果</button></div>
+</div>
+
+<script>
+"use strict";
+var F = [];
+function add(name, fn) { F.push([name, fn]); }
+function has(o, p) { try { return !!(o && o[p] !== undefined); } catch (e) { return false; } }
+
+add("window.chrome 对象", function () { return !!window.chrome; });
+add("chrome.app/runtime", function () { return !!(window.chrome && window.chrome.app && window.chrome.runtime); });
+add("chrome.loadTimes", function () { return !!(window.chrome && typeof window.chrome.loadTimes === "function"); });
+add("chrome.csi", function () { return !!(window.chrome && typeof window.chrome.csi === "function"); });
+add("navigator.userAgentData", function () { return has(navigator, "userAgentData"); });
+add("PaymentRequest", function () { return typeof window.PaymentRequest === "function"; });
+add("SharedArrayBuffer*", function () { return typeof SharedArrayBuffer === "function"; });
+add("Atomics", function () { return typeof Atomics === "object"; });
+add("WebAssembly", function () { return typeof WebAssembly === "object"; });
+add("WebGPU", function () { return !!navigator.gpu; });
+add("WebGL2", function () { try { return !!document.createElement("canvas").getContext("webgl2"); } catch (e) { return false; } });
+add("HLS(m3u8)", function () { var v = document.createElement("video"); return v.canPlayType("application/vnd.apple.mpegurl") !== ""; });
+add("MSE(MediaSource)", function () { return typeof window.MediaSource === "function"; });
+add("WebRTC", function () { return typeof window.RTCPeerConnection === "function"; });
+add("WebCodecs", function () { return typeof window.VideoDecoder === "function"; });
+add("WebTransport", function () { return typeof window.WebTransport === "function"; });
+add("WebShare", function () { return has(navigator, "share"); });
+add("Clipboard API", function () { return has(navigator, "clipboard"); });
+add("Service Worker", function () { return has(navigator, "serviceWorker"); });
+add("CacheStorage", function () { return typeof window.caches === "object"; });
+add("IndexedDB", function () { return typeof window.indexedDB === "object"; });
+add("Notification", function () { return typeof window.Notification === "function"; });
+add("Push API", function () { return has(window, "PushManager"); });
+add("Geolocation", function () { return has(navigator, "geolocation"); });
+add("Vibration", function () { return typeof navigator.vibrate === "function"; });
+add("Bluetooth", function () { return has(navigator, "bluetooth"); });
+add("USB", function () { return has(navigator, "usb"); });
+add("NFC", function () { return has(navigator, "nfc"); });
+add("OffscreenCanvas", function () { return typeof window.OffscreenCanvas === "function"; });
+add("ResizeObserver", function () { return typeof window.ResizeObserver === "function"; });
+add("IntersectionObserver", function () { return typeof window.IntersectionObserver === "function"; });
+add("structuredClone", function () { return typeof window.structuredClone === "function"; });
+add("URLPattern", function () { return typeof window.URLPattern === "function"; });
+add("CompressionStream", function () { return typeof window.CompressionStream === "function"; });
+add("File System Access", function () { return typeof window.showOpenFilePicker === "function"; });
+add("speechSynthesis", function () { return has(window, "speechSynthesis"); });
+add("requestIdleCallback", function () { return typeof window.requestIdleCallback === "function"; });
+add("CSS :has()", function () { return !!(window.CSS && CSS.supports && CSS.supports("selector(:has(a))")); });
+add("CSS 容器查询", function () { return !!(window.CSS && CSS.supports && CSS.supports("container-type:inline-size")); });
+add("CSS 嵌套", function () { return !!(window.CSS && CSS.supports && CSS.supports("selector(& a)")); });
+add("Intl.Segmenter", function () { return typeof Intl.Segmenter === "function"; });
+add("Array.at", function () { return typeof [].at === "function"; });
+add("Object.hasOwn", function () { return typeof Object.hasOwn === "function"; });
+add("Array.findLast", function () { return typeof [].findLast === "function"; });
+add("BigInt", function () { return typeof BigInt === "function"; });
+add("WeakRef", function () { return typeof WeakRef === "function"; });
+add("navigator.storage.estimate", function () { return has(navigator.storage, "estimate"); });
+add("Screen Orientation", function () { return has(window.screen.orientation, "lock"); });
+add("beforeinstallprompt 支持", function () { return "onbeforeinstallprompt" in window; });
+
+function renderFeat() {
+  var host = document.getElementById("feat"), pass = 0, html = "";
+  for (var i = 0; i < F.length; i++) {
+    var ok = false;
+    try { ok = !!F[i][1](); } catch (e) { ok = false; }
+    if (ok) pass++;
+    html += '<div class="row"><span>' + F[i][0] + '</span><b class="' + (ok ? "ok" : "no") + '">' + (ok ? "支持" : "缺失") + '</b></div>';
+  }
+  host.innerHTML = html;
+  document.getElementById("featcount").textContent = pass + " / " + F.length;
+  return pass;
+}
+
+function median(a) { a.sort(function (x, y) { return x - y; }); return a[Math.floor(a.length / 2)]; }
+function timeit(fn) {
+  var t = [];
+  for (var r = 0; r < 4; r++) { var t0 = performance.now(); fn(); if (r) t.push(performance.now() - t0); }
+  return median(t);
+}
+
+var perfRows = [];
+function pushPerf(name, ms, note) {
+  perfRows.push([name, ms]);
+  var d = document.createElement("div");
+  d.className = "row";
+  d.innerHTML = "<span>" + name + (note ? ' <span class="tag">' + note + '</span>' : '') + "</span><b>" + ms.toFixed(1) + " ms</b>";
+  document.getElementById("perf").appendChild(d);
+}
+
+function runPerf() {
+  document.getElementById("perf").innerHTML = "";
+  perfRows = [];
+
+  var items = [];
+  for (var i = 0; i < 30000; i++) items.push({ id: i, name: "user_" + i, score: i * 0.5, active: i % 3 === 0, tags: ["a", "b", "c"] });
+  var txt = JSON.stringify(items);
+
+  pushPerf("JSON.parse 3万对象", timeit(function () { window.__s = JSON.parse(txt); }));
+  pushPerf("JSON.stringify 3万对象", timeit(function () { window.__s = JSON.stringify(items); }));
+
+  pushPerf("数学循环 500万次", timeit(function () {
+    var s = 0;
+    for (var k = 0; k < 5000000; k++) s += Math.sqrt(k) + (k % 7);
+    window.__s = s;
+  }));
+
+  var arr = [];
+  for (var j = 0; j < 200000; j++) arr.push((j * 2654435761) % 1000003);
+  pushPerf("排序 20万个数字", timeit(function () { arr.slice().sort(function (a, b) { return a - b; }); }));
+
+  var parts = [];
+  for (var p = 0; p < 50000; p++) parts.push("chunk" + p + "-value");
+  pushPerf("字符串拼接 50万段", timeit(function () {
+    var s = "";
+    for (var c = 0; c < 10; c++) for (var q = 0; q < parts.length; q++) s += parts[q];
+    window.__s = s.length;
+  }));
+
+  pushPerf("DOM 建 2万个节点", timeit(function () {
+    var frag = document.createDocumentFragment();
+    for (var n = 0; n < 20000; n++) { var e = document.createElement("div"); e.textContent = "x" + n; frag.appendChild(e); }
+    window.__frag = frag;
+  }));
+
+  var cv = document.createElement("canvas"); cv.width = 400; cv.height = 400;
+  var ctx = cv.getContext("2d");
+  pushPerf("Canvas 画 5000 个圆", timeit(function () {
+    ctx.clearRect(0, 0, 400, 400);
+    for (var m = 0; m < 5000; m++) { ctx.beginPath(); ctx.arc((m * 37) % 400, (m * 53) % 400, 6, 0, 6.2832); ctx.fill(); }
+  }));
+
+  pushPerf("正则替换 1万次", timeit(function () {
+    var s2 = "";
+    for (var r = 0; r < 10000; r++) s2 = "a1b2c3d4-efgh".replace(/([a-z])(\d)/g, "$2$1");
+    window.__s = s2;
+  }));
+}
+
+function buildSummary(pass) {
+  var ua = navigator.userAgent;
+  var lines = [];
+  lines.push("=== 满天星基准 · " + new Date().toISOString().slice(0, 19).replace("T", " ") + " ===");
+  lines.push("UA: " + ua);
+  lines.push("内核标记: " + (/Gypsophila|满天星/i.test(ua) ? "满天星" : "其他浏览器"));
+  lines.push("兼容性: " + pass + "/" + F.length);
+  var miss = [];
+  for (var i = 0; i < F.length; i++) { var ok = false; try { ok = !!F[i][1](); } catch (e) { } if (!ok) miss.push(F[i][0]); }
+  lines.push("缺失项: " + (miss.length ? miss.join(", ") : "无"));
+  lines.push("--- 性能(ms) ---");
+  for (var k = 0; k < perfRows.length; k++) lines.push(perfRows[k][0] + ": " + perfRows[k][1].toFixed(1));
+  var total = 0;
+  for (var m = 0; m < perfRows.length; m++) total += perfRows[m][1];
+  lines.push("合计: " + total.toFixed(1) + " ms");
+  return lines.join("\n");
+}
+
+document.getElementById("ua").textContent = navigator.userAgent;
+
+document.getElementById("runbtn").onclick = function () {
+  var btn = this;
+  btn.disabled = true; btn.textContent = "测试中…";
+  setTimeout(function () {
+    var pass = renderFeat();
+    runPerf();
+    var txt = buildSummary(pass);
+    document.getElementById("summary").textContent = txt;
+    btn.disabled = false; btn.textContent = "再测一次";
+  }, 60);
+};
+
+document.getElementById("copybtn").onclick = function () {
+  var t = document.getElementById("summary").textContent;
+  var done = function () { document.getElementById("copybtn").textContent = "已复制"; setTimeout(function () { document.getElementById("copybtn").textContent = "复制结果"; }, 1200); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).then(done, function () { fallback(t, done); });
+  } else { fallback(t, done); }
+};
+function fallback(t, done) {
+  var ta = document.createElement("textarea");
+  ta.value = t; document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); done(); } catch (e) { alert("复制失败，请手动长按选择结果文本"); }
+  document.body.removeChild(ta);
+}
+</script>
+</html>
