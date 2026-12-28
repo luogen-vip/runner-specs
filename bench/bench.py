@@ -70,6 +70,10 @@ r.layout=t(function(){document.body.offsetHeight;});
 r.restyle=t(function(){document.body.className='x';document.body.offsetHeight;document.body.className='';});
 r.canvas=t(function(){var c=document.createElement('canvas');c.width=400;c.height=400;var g=c.getContext('2d');for(var i=0;i<120000;i++){g.fillStyle=i%2?'#f00':'#00f';g.fillRect(i%400,(i*7)%400,4,4);}});
 r.math=t(function(){var s=0;for(var i=0;i<2000000;i++)s+=Math.sqrt(i)*Math.sin((i%360)*0.017);});
+r.regex=t(function(){var s='';for(var i=0;i<10000;i++)s='a1b2c3d4-efgh'.replace(/([a-z])(\d)/g,'$2$1');return s;});
+r.dom20k=t(function(){var f=document.createDocumentFragment();for(var i=0;i<20000;i++){var e=document.createElement('div');e.textContent='x'+i;f.appendChild(e);}return f.childNodes.length;});
+r.canvas5k=t(function(){var c=document.createElement('canvas');c.width=400;c.height=400;var g=c.getContext('2d');for(var i=0;i<5000;i++){g.beginPath();g.arc((i*37)%400,(i*53)%400,6,0,6.2832);g.fill();}});
+r.json3w=t(function(){var o=[];for(var i=0;i<30000;i++)o.push({id:i,name:'user_'+i,score:i*0.5,active:i%3===0,tags:['a','b','c']});var t=JSON.stringify(o);JSON.parse(t);});
 JSON.stringify(r);
 """
 
