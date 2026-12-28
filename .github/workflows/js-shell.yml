@@ -73,9 +73,12 @@ jobs:
           grep -m15 -i "error:" build.log
           tail -8 build.log
           if [ $BRC -ne 0 ]; then echo "BUILD_FAILED_GATE"; exit 1; fi
-          ls -lh js 2>/dev/null || find . -maxdepth 2 -name js -type f -ls | head -3
-          echo "=== 符号 ==="; file js 2>/dev/null | cut -c1-120
-          echo "JSBIN=$PWD/js" >> "$GITHUB_ENV"
+          JSBIN=$(find "$PWD" -maxdepth 4 -type f -name js -perm -u+x | head -1)
+          echo "JSBIN=$JSBIN"
+          ls -lh "$JSBIN"
+          echo "=== 符号 ==="; file "$JSBIN" | cut -c1-140
+          "$JSBIN" -e "print('VERSION ' + version())" 2>&1 | head -3
+          echo "JSBIN=$JSBIN" >> "$GITHUB_ENV"
 
       - name: 压测（对比 V8）
         run: |
