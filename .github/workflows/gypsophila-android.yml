@@ -218,6 +218,19 @@ jobs:
             grep -c "gypKeyCacheHits" js/src/vm/JSONParser.cpp
           fi
 
+      - name: apply-product-patches
+        run: |
+          set +e
+          cd "$HOME"/firefox-*
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_ua_token_patch.py" | tee /tmp/ut.log
+          grep -q "GYP_UATOKEN_RESULT OK" /tmp/ut.log || { echo "UATOKEN_FAILED"; exit 1; }
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_android_prefs_patch.py" | tee /tmp/ap.log
+          grep -q "GYP_ANDPREFS_RESULT OK" /tmp/ap.log || { echo "ANDPREFS_FAILED"; exit 1; }
+          echo "--- 产品补丁校验 ---"
+          grep -n "Gypsophila/" netwerk/protocol/http/nsHttpHandler.cpp | head -2
+          grep -c "dom.webcodecs\|dom.media.webcodecs.enabled" mobile/android/app/geckoview-prefs.js
+          grep -n "dom.vibrator.enabled" mobile/android/app/geckoview-prefs.js
+
       - name: patch-cmdline-tools-version
         run: |
           set +e
