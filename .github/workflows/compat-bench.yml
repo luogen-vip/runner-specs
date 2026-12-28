@@ -26,6 +26,10 @@ on:
         description: "第二个引擎的 artifact 名"
         required: false
         default: "gypsophila-pgo-engine"
+      site_tests:
+        description: "1=测八个站点，0=只跑微基准与特征（快）"
+        required: false
+        default: "1"
 permissions:
   contents: read
 jobs:
