@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>canvas modes</title>
+<body style="margin:0">
+<canvas id="c" width="400" height="400"></canvas>
+<script>
+// 四种画法，都是 5000 个图形，用来区分「路径构建」和「光栅化」哪个是瓶颈
+var g = document.getElementById('c').getContext('2d');
+var N = 5000;
+
+function drawArcFill() {
+  for (var i = 0; i < N; i++) {
+    g.beginPath();
+    g.arc((i * 37) % 400, (i * 53) % 400, 6, 0, 6.2832);
+    g.fill();
+  }
+}
+
+// 同一个 Path2D 复用，去掉每轮重建路径的成本
+var p = new Path2D();
+p.arc(0, 0, 6, 0, 6.2832);
+function drawPathReuse() {
+  for (var i = 0; i < N; i++) {
+    g.save();
+    g.translate((i * 37) % 400, (i * 53) % 400);
+    g.fill(p);
+    g.restore();
+  }
+}
+
+function drawRect() {
+  for (var i = 0; i < N; i++) {
+    g.fillRect((i * 37) % 400, (i * 53) % 400, 12, 12);
+  }
+}
+
+function drawCirclePathOnce() {
+  // 只建一次圆形路径，之后用同一路径反复 fill（不同 translate）
+  var p2 = new Path2D();
+  p2.arc(0, 0, 6, 0, 6.2832);
+  for (var i = 0; i < N; i++) {
+    g.save();
+    g.translate((i * 37) % 400, (i * 53) % 400);
+    g.fill(p2, 'nonzero');
+    g.restore();
+  }
+}
+
+function measure(fn, minMs) {
+  minMs = minMs || 300;
+  g.clearRect(0, 0, 400, 400); fn(); fn();
+  var n = 1;
+  for (;;) {
+    g.clearRect(0, 0, 400, 400);
+    var t0 = performance.now();
+    for (var i = 0; i < n; i++) fn();
+    var el = performance.now() - t0;
+    if (el >= minMs || n > (1 << 20)) return el * 1000 / n;
+    n *= 2;
+  }
+}
+
+var out = {};
+out.arc_fill = measure(drawArcFill);
+out.path_reuse = measure(drawPathReuse);
+out.fill_rect = measure(drawRect);
+document.title = 'DONE';
+window.__res = out;
+</script>
