@@ -31,7 +31,7 @@ button:active{transform:scale(.98)}
 <button id="runbtn">开始测试（约 20 秒）</button>
 
 <div class="card"><h2>兼容性 <span class="tag" id="featcount"></span></h2><div id="feat"></div></div>
-<div class="card"><h2>性能（3 次取中位）</h2><div id="perf"><div class="row"><span>点上方按钮开始</span></div></div></div>
+<div class="card"><h2>性能 <span class="tag">自适应重复，报 µs/次</span></h2><div id="perf"><div class="row"><span>点上方按钮开始</span></div></div></div>
 <div class="card"><h2>结果（复制发给我）<span></span></h2>
   <div id="summary">运行后此处出现可复制的结果。</div>
   <div style="margin-top:10px"><button class="ghost" id="copybtn">复制结果</button></div>
@@ -107,67 +107,100 @@ function renderFeat() {
 }
 
 function median(a) { a.sort(function (x, y) { return x - y; }); return a[Math.floor(a.length / 2)]; }
-function timeit(fn) {
-  var t = [];
-  for (var r = 0; r < 4; r++) { var t0 = performance.now(); fn(); if (r) t.push(performance.now() - t0); }
-  return median(t);
+
+// 计时器分辨率探针：老引擎可能被限制到 1ms，短测试会因此失真
+function timerResolution() {
+  var best = 1e9, t0 = performance.now(), i = 0;
+  while (i < 2000000) {
+    var t1 = performance.now();
+    var d = t1 - t0;
+    if (d > 0 && d < best) best = d;
+    if (best <= 0.001) break;
+    t0 = t1; i++;
+  }
+  return best >= 1e9 ? -1 : best;
+}
+
+// 自适应重复：单次太短的测试毫无意义，跑到 >=minMs 再折算 µs/次
+function measure(fn, minMs) {
+  minMs = minMs || 400;
+  fn(); fn();
+  var n = 1;
+  for (;;) {
+    var t0 = performance.now();
+    for (var i = 0; i < n; i++) fn();
+    var el = performance.now() - t0;
+    if (el >= minMs) return { per_us: el * 1000 / n, n: n, total_ms: el };
+    n *= 2;
+    if (n > (1 << 24)) return { per_us: el * 1000 / n, n: n, total_ms: el };
+  }
 }
 
 var perfRows = [];
-function pushPerf(name, ms, note) {
-  perfRows.push([name, ms]);
+function pushPerf(name, o, note) {
+  perfRows.push([name, o.per_us]);
   var d = document.createElement("div");
   d.className = "row";
-  d.innerHTML = "<span>" + name + (note ? ' <span class="tag">' + note + '</span>' : '') + "</span><b>" + ms.toFixed(1) + " ms</b>";
+  d.innerHTML = "<span>" + name + (note ? ' <span class="tag">' + note + '</span>' : '') +
+    "</span><b>" + o.per_us.toFixed(0) + " µs</b>";
   document.getElementById("perf").appendChild(d);
 }
 
+var H = {};
 function runPerf() {
   document.getElementById("perf").innerHTML = "";
   perfRows = [];
+
+  var res = timerResolution();
+  var note = res > 0 ? ("计时器分辨率 " + (res >= 1 ? res.toFixed(0) + " ms" : res.toFixed(3) + " ms")) : "";
+  var probe = document.createElement("div");
+  probe.className = "row";
+  probe.innerHTML = "<span>计时精度</span><b>" + (res >= 1 ? res.toFixed(2) + " ms" : res > 0 ? (res * 1000).toFixed(0) + " µs" : "未知") + "</b>";
+  document.getElementById("perf").appendChild(probe);
+  H.timer_ms = res;
 
   var items = [];
   for (var i = 0; i < 30000; i++) items.push({ id: i, name: "user_" + i, score: i * 0.5, active: i % 3 === 0, tags: ["a", "b", "c"] });
   var txt = JSON.stringify(items);
 
-  pushPerf("JSON.parse 3万对象", timeit(function () { window.__s = JSON.parse(txt); }));
-  pushPerf("JSON.stringify 3万对象", timeit(function () { window.__s = JSON.stringify(items); }));
+  pushPerf("JSON.parse 3万对象", measure(function () { H.s = JSON.parse(txt); }));
+  pushPerf("JSON.stringify 3万对象", measure(function () { H.s = JSON.stringify(items); }));
 
-  pushPerf("数学循环 500万次", timeit(function () {
+  pushPerf("数学循环 500万次", measure(function () {
     var s = 0;
     for (var k = 0; k < 5000000; k++) s += Math.sqrt(k) + (k % 7);
-    window.__s = s;
+    H.s = s;
   }));
 
   var arr = [];
   for (var j = 0; j < 200000; j++) arr.push((j * 2654435761) % 1000003);
-  pushPerf("排序 20万个数字", timeit(function () { arr.slice().sort(function (a, b) { return a - b; }); }));
+  pushPerf("排序 20万个数字", measure(function () { arr.slice().sort(function (a, b) { return a - b; }); }));
 
   var parts = [];
   for (var p = 0; p < 50000; p++) parts.push("chunk" + p + "-value");
-  pushPerf("字符串拼接 50万段", timeit(function () {
+  pushPerf("字符串拼接 50万段", measure(function () {
     var s = "";
     for (var c = 0; c < 10; c++) for (var q = 0; q < parts.length; q++) s += parts[q];
-    window.__s = s.length;
+    H.s = s.length;
   }));
 
-  pushPerf("DOM 建 2万个节点", timeit(function () {
+  pushPerf("DOM 建 2万个节点", measure(function () {
     var frag = document.createDocumentFragment();
     for (var n = 0; n < 20000; n++) { var e = document.createElement("div"); e.textContent = "x" + n; frag.appendChild(e); }
-    window.__frag = frag;
+    H.frag = frag;
   }));
 
   var cv = document.createElement("canvas"); cv.width = 400; cv.height = 400;
   var ctx = cv.getContext("2d");
-  pushPerf("Canvas 画 5000 个圆", timeit(function () {
+  pushPerf("Canvas 画 5000 个圆", measure(function () {
     ctx.clearRect(0, 0, 400, 400);
     for (var m = 0; m < 5000; m++) { ctx.beginPath(); ctx.arc((m * 37) % 400, (m * 53) % 400, 6, 0, 6.2832); ctx.fill(); }
   }));
 
-  pushPerf("正则替换 1万次", timeit(function () {
+  pushPerf("正则替换 1万次", measure(function () {
     var s2 = "";
     for (var r = 0; r < 10000; r++) s2 = "a1b2c3d4-efgh".replace(/([a-z])(\d)/g, "$2$1");
-    window.__s = s2;
+    H.s = s2;
   }));
 }
 
@@ -181,11 +214,12 @@ function buildSummary(pass) {
   var miss = [];
   for (var i = 0; i < F.length; i++) { var ok = false; try { ok = !!F[i][1](); } catch (e) { } if (!ok) miss.push(F[i][0]); }
   lines.push("缺失项: " + (miss.length ? miss.join(", ") : "无"));
-  lines.push("--- 性能(ms) ---");
-  for (var k = 0; k < perfRows.length; k++) lines.push(perfRows[k][0] + ": " + perfRows[k][1].toFixed(1));
+  lines.push("计时精度: " + (H.timer_ms >= 1 ? H.timer_ms.toFixed(2) + " ms" : (H.timer_ms * 1000).toFixed(0) + " us"));
+  lines.push("--- 性能(us/次，自适应重复到400ms) ---");
+  for (var k = 0; k < perfRows.length; k++) lines.push(perfRows[k][0] + ": " + perfRows[k][1].toFixed(0));
   var total = 0;
   for (var m = 0; m < perfRows.length; m++) total += perfRows[m][1];
-  lines.push("合计: " + total.toFixed(1) + " ms");
+  lines.push("合计: " + total.toFixed(0) + " us");
   return lines.join("\n");
 }
 
