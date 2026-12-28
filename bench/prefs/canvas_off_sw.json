@@ -1,0 +1,4 @@
+{
+ "gfx.canvas.accelerated": false,
+ "gfx.webrender.software": true
+}
