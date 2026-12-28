@@ -1,18 +1,18 @@
 name: js-shell
 
-# 编 SpiderMonkey 独立 shell + 跑 JSON/字符串压测 + perf 采样。
-# 用途：源码级优化的快速迭代台（改一处、重编几分钟、当场看数字）。
+# 编 SpiderMonkey 独立 shell + 同机 A/B 微基准（原版 vs 打补丁后增量重编）。
+# 用途：源码级优化的快速迭代台 —— 同一台机器、同一份源码树，只差一个补丁。
 on:
   workflow_dispatch:
     inputs:
       ffver:
         description: Firefox source version
         default: "162.0.2"
-      perfprof:
-        description: "1 = 同时做 perf 采样"
+      ab:
+        description: "1 = 同机两阶段 A/B（原版 → 打补丁 → 增量重编），0 = 只测原版"
         default: "1"
-      patch:
-        description: "1 = 打 JSON 属性名缓存补丁"
+      perfprof:
+        description: "1 = 同时做 perf 采样（只采补丁版）"
         default: "0"
 
 permissions:
@@ -21,14 +21,14 @@ permissions:
 jobs:
   shell:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: env
         run: |
           set +e
           nproc; free -m | head -2; clang --version | head -1
-          command -v autoconf2.13; command -v autoconf; command -v m4
+          command -v autoconf2.13; command -v m4
           exit 0
 
       - name: fetch-source
@@ -45,23 +45,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential clang lld llvm m4 autoconf2.13 python3-dev zip unzip xz-utils zlib1g-dev libffi-dev pkg-config libicu-dev >/dev/null 2>&1 && echo DEPS_OK || echo DEPS_PARTIAL
           autoconf2.13 --version 2>/dev/null | head -1 || echo NO_AUTOCONF213
 
-      - name: apply-json-keycache-patch
-        if: ${{ inputs.patch == '1' }}
-        run: |
-          set +e
-          cd "$HOME"/firefox-*
-          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_json_keycache_patch.py" | tee /tmp/kc.log
-          grep -q GYP_JSONKC_RESULT\ OK /tmp/kc.log || { echo "KEYCACHE_PATCH_FAILED"; exit 1; }
-
       - name: install-cbindgen
         run: |
           set +e
           export PATH="$HOME/.cargo/bin:$PATH"
           if ! command -v cbindgen >/dev/null; then cargo install --locked cbindgen 2>&1 | tail -3; fi
-          cbindgen --version; echo "CBINDGEN=$HOME/.cargo/bin/cbindgen" >> "$GITHUB_ENV"
-          exit 0
+          cbindgen --version
+          echo "CBINDGEN=$HOME/.cargo/bin/cbindgen" >> "$GITHUB_ENV"
 
-      - name: build-shell
+      - name: build-shell-base
         run: |
           set +e
           cd "$HOME"/firefox-*
@@ -75,105 +67,105 @@ jobs:
               --disable-jemalloc > cfg.log 2>&1
           CFRC=$?
           echo "CFG_RC=$CFRC S=$(( $(date +%s) - S ))s"
-          tail -15 cfg.log
+          tail -12 cfg.log
           if [ $CFRC -ne 0 ]; then echo "CONFIGURE_FAILED_GATE"; exit 1; fi
           S=$(date +%s)
           timeout 70m make -j4 > build.log 2>&1
           BRC=$?
-          echo "BUILD_RC=$BRC S=$(( $(date +%s) - S ))s"
+          echo "BUILD_BASE_RC=$BRC S=$(( $(date +%s) - S ))s"
           grep -m15 -i "error:" build.log
-          tail -8 build.log
           if [ $BRC -ne 0 ]; then echo "BUILD_FAILED_GATE"; exit 1; fi
           JSBIN=$(find "$PWD" -maxdepth 4 -type f -name js -perm -u+x | head -1)
-          echo "JSBIN=$JSBIN"
-          ls -lh "$JSBIN"
-          echo "=== 符号 ==="; file "$JSBIN" | cut -c1-140
-          "$JSBIN" -e "print('VERSION ' + version())" 2>&1 | head -3
           echo "JSBIN=$JSBIN" >> "$GITHUB_ENV"
+          echo "SRCROOT=$HOME/$(ls "$HOME" | grep -m1 '^firefox-')" >> "$GITHUB_ENV"
+          "$JSBIN" -e "print('VERSION ' + version())" 2>&1 | head -2
 
-      - name: 压测（对比 V8）
+      - name: bench-base
         run: |
           set +e
-          cd "$HOME"
-          cat > t.js <<'JS'
-          // 与浏览器压测同口径：6 万对象 JSON.parse、字符串拼接、对象建属性
-          var items = [];
-          for (var i = 0; i < 60000; i++) {
-            items.push({id:i, name:"user_"+i, score:i*0.5, active:(i%3===0), tags:["a","b","c"]});
-          }
-          var txt = JSON.stringify(items);
-          print("JSON 文本长度 " + txt.length);
-
-          function timeit(name, fn, reps) {
-            var best = 1e9;
-            for (var r = 0; r < 5; r++) {
-              var t0 = performance.now();
-              fn();
-              var ms = performance.now() - t0;
-              if (ms < best) best = ms;
-            }
-            print(name + ": " + best.toFixed(1) + " ms");
-            return best;
-          }
-
-          var sink;
-          timeit("JSON.parse 6万对象", function(){ sink = JSON.parse(txt); }, 1);
-          timeit("JSON.stringify 6万对象", function(){ sink = JSON.stringify(items); }, 1);
-
-          var parts = [];
-          for (var i = 0; i < 60000; i++) parts.push("chunk"+i+"-value");
-          timeit("strcat 60万次(6万×10)", function(){
-            var s = "";
-            for (var k = 0; k < 10; k++) for (var i = 0; i < parts.length; i++) s += parts[i];
-            return s.length;
-          }, 1);
-          timeit("obj-prop 建1万对象×20属性", function(){
-            var out = [];
-            for (var i = 0; i < 10000; i++) {
-              var o = {};
-              for (var k = 0; k < 20; k++) o["k"+k] = k;
-              out.push(o);
-            }
-            return out.length;
-          }, 1);
-          print("OK");
-          if (typeof gypKeyCacheStats === "function") { print(gypKeyCacheStats()); }
-          JS
-          "$JSBIN" --no-ion t.js 2>&1 | tail -12
+          "$JSBIN" "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/base.log 2>&1
+          grep -E "JSON_LEN|BENCH|DONE|Error" /tmp/base.log | tee /tmp/base.txt
           echo "--- 带 Ion ---"
-          "$JSBIN" t.js 2>&1 | tail -12
+          "$JSBIN" --ion-eager "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/base_ion.log 2>&1
+          grep -E "BENCH" /tmp/base_ion.log | tee /tmp/base_ion.txt
+
+      - name: patch-and-rebuild
+        if: ${{ inputs.ab == '1' }}
+        run: |
+          set +e
+          cd "$SRCROOT"
+          python3 "$GITHUB_WORKSPACE/.github/gypsophila/gyp_json_keycache_patch.py" | tee /tmp/kc.log
+          grep -q "GYP_JSONKC_RESULT OK" /tmp/kc.log || { echo "KEYCACHE_PATCH_FAILED"; exit 1; }
+          export PATH="$HOME/.cargo/bin:$PATH"; export CBINDGEN="$HOME/.cargo/bin/cbindgen"
+          cd js/src/_b
+          S=$(date +%s)
+          timeout 40m make -j4 > rebuild.log 2>&1
+          RRC=$?
+          echo "REBUILD_RC=$RRC S=$(( $(date +%s) - S ))s"
+          grep -m10 -i "error:" rebuild.log
+          if [ $RRC -ne 0 ]; then echo "REBUILD_FAILED_GATE"; tail -25 rebuild.log; exit 1; fi
+          ls -l --time-style=+%H:%M:%S "$JSBIN"
+
+      - name: bench-patched
+        if: ${{ inputs.ab == '1' }}
+        run: |
+          set +e
+          "$JSBIN" "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/patched.log 2>&1
+          grep -E "JSON_LEN|BENCH|DONE|Error" /tmp/patched.log | tee /tmp/patched.txt
+          echo "--- 带 Ion ---"
+          "$JSBIN" --ion-eager "$GITHUB_WORKSPACE/bench/shell_bench.js" > /tmp/patched_ion.log 2>&1
+          grep -E "BENCH" /tmp/patched_ion.log | tee /tmp/patched_ion.txt
+
+      - name: compare
+        if: ${{ inputs.ab == '1' }}
+        run: |
+          set +e
+          python3 - <<'PY' | tee /tmp/ab.txt
+          import re
+          def load(p):
+              d={}
+              try:
+                  for ln in open(p, errors="replace"):
+                      m=re.search(r"BENCH (\S+) median=([\d.]+) min=([\d.]+)", ln)
+                      if m: d[m.group(1)]=(float(m.group(2)),float(m.group(3)))
+              except FileNotFoundError: pass
+              return d
+          b=load("/tmp/base.txt"); q=load("/tmp/patched.txt")
+          print("=== 同机 A/B（原版 vs 属性名缓存补丁）===")
+          for k in b:
+              if k not in q: continue
+              bm, bn = b[k]; qm, qn = q[k]
+              print("%-22s 原版 %7.2fms  补丁 %7.2fms  变化 %+6.1f%%  (min %6.2f -> %6.2f)" % (k, bm, qm, (bm-qm)/bm*100.0, bn, qn))
+          PY
 
       - name: perf（可选）
         if: ${{ inputs.perfprof == '1' }}
         run: |
           set +e
           sudo sysctl -w kernel.perf_event_paranoid=1 >/dev/null 2>&1
-          sudo apt-get install -y --no-install-recommends linux-tools-common linux-tools-generic >/dev/null 2>&1
           PERF=$(command -v perf || ls /usr/lib/linux-tools-*/perf 2>/dev/null | head -1)
           cd "$HOME"
           cat > hot.js <<'JS'
           var items = [];
           for (var i = 0; i < 60000; i++) items.push({id:i, name:"user_"+i, score:i*0.5, active:(i%3===0), tags:["a","b","c"]});
           var txt = JSON.stringify(items);
-          var parts = []; for (var i = 0; i < 60000; i++) parts.push("chunk"+i+"-value");
           var t0 = Date.now();
-          while (Date.now() - t0 < 6000) {
-            var a = JSON.parse(txt);
-            var s = ""; for (var i = 0; i < parts.length; i++) s += parts[i];
-          }
+          while (Date.now() - t0 < 6000) { var a = JSON.parse(txt); }
           print("done");
           JS
-          "$PERF" record -F 999 --call-graph dwarf,2048 -o /tmp/jsperf.data -- "$JSBIN" hot.js > /tmp/hot.log 2>&1
+          "$PERF" record -F 999 -g -o /tmp/jsperf.data -- "$JSBIN" hot.js > /tmp/hot.log 2>&1
           echo "rc=$?"; tail -3 /tmp/hot.log
-          "$PERF" report -i /tmp/jsperf.data --stdio --no-children -g none --percent-limit 0.4 2>/tmp/report.err | head -40 | tee /tmp/self.txt
-          echo "=== report 错误(若有) ==="; head -5 /tmp/report.err
+          "$PERF" report -i /tmp/jsperf.data --stdio --no-children -g none --percent-limit 0.4 2>/tmp/report.err | head -30 | tee /tmp/self.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: js-shell-and-profile
+          name: js-shell-ab
           path: |
+            /tmp/base.txt
+            /tmp/base_ion.txt
+            /tmp/patched.txt
+            /tmp/patched_ion.txt
+            /tmp/ab.txt
             /tmp/self.txt
-            /tmp/report.err
-            /tmp/hot.log
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 21
